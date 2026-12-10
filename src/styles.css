@@ -204,7 +204,7 @@ kbd { min-width: 46px; height: 46px; display: grid; place-items: center; border:
 .handlebar-player {
   position: absolute;
   z-index: 26;
-  width: 220px;
+  width: 232px;
   padding: 4px 8px 6px;
   pointer-events: auto;
   background: linear-gradient(145deg, #242c2d, #0c1111 42%, #151a1a);
@@ -215,8 +215,8 @@ kbd { min-width: 46px; height: 46px; display: grid; place-items: center; border:
 }
 .phone-mounted {
   left: clamp(116px, var(--mount-x, 60vw), calc(100% - 116px));
-  top: clamp(50px, calc(var(--mount-y, 74vh) - 112px), calc(100% - 276px));
-  transform: translateX(-50%);
+  top: clamp(40px, calc(var(--mount-y, 74vh) - 137px), calc(100% - 282px));
+  transform: translateX(-50%) perspective(900px) rotateX(-8deg);
   border-color: #576365;
 }
 .phone-mounted:not(.phone-empty)::after { content: ''; position: absolute; width: 3px; height: 31px; right: -4px; top: 62px; border-radius: 0 2px 2px 0; background: #576365; }
@@ -320,7 +320,7 @@ kbd { min-width: 46px; height: 46px; display: grid; place-items: center; border:
   body[data-riding='true']:has(.phone-docked) .touch-controls { right: 236px; }
   body[data-riding='true']:has(.phone-docked) .progress-cluster { inset: 68px auto auto 18px; }
   body[data-riding='true']:has(.phone-docked) .route-widget .trail-map { width: 38px; height: 56px; }
-  .phone-mounted:not(.phone-empty) { left: clamp(113px, var(--mount-x, 56vw), calc(100% - 277px)); }
+  .phone-mounted:not(.phone-empty) { left: clamp(118px, var(--mount-x, 56vw), calc(100% - 118px)); }
 }
 
 @media (max-width: 670px) {
@@ -374,3 +374,4 @@ kbd { min-width: 46px; height: 46px; display: grid; place-items: center; border:
 }
 
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
+

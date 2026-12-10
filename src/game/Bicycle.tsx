@@ -194,7 +194,7 @@ export function BicycleController() {
       camera.fov = damp(camera.fov, 59 + (store.settings.motionEffects ? Math.min(3.2, current.speed * 0.15) : 0), 3, dt)
       camera.updateProjectionMatrix()
     }
-    if (phone && phoneAnchor.current && phoneMount.element) {
+    if (cockpit && phoneAnchor.current && phoneMount.element) {
       camera.updateMatrixWorld()
       phoneAnchor.current.getWorldPosition(projection).project(camera)
       const x = clamp((projection.x + 1) * 0.5, 0.36, 0.78) * size.width
@@ -206,5 +206,6 @@ export function BicycleController() {
 
   return <group ref={group}><BikeModel color={color} tyre={tyre} motion={motion}
     garage={screen === 'garage'} cockpit={screen === 'playing' && cameraMode !== 'third'}
-    phoneAnchor={screen === 'playing' && cameraMode === 'phone' ? phoneAnchor : undefined} headlight={night} /></group>
+    phoneAnchor={screen === 'playing' && cameraMode !== 'third' ? phoneAnchor : undefined} headlight={night} /></group>
 }
+

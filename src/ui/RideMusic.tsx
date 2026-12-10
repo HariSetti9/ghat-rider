@@ -15,15 +15,14 @@ export function RideMusic({ open, blocked, onClose }: { open: boolean; blocked: 
   const [url, setUrl] = useState('')
   const [message, setMessage] = useState('')
   const [repeat, setRepeat] = useState(false)
-  const [hiddenPlayer, setHiddenPlayer] = useState(false)
   const [pageVisible, setPageVisible] = useState(!document.hidden)
   const close = useRef<HTMLButtonElement>(null)
   const screen = useGameStore((state) => state.screen)
   const camera = useGameStore((state) => state.cameraMode)
   const track = queue[index]
   const stream = track?.embed
-  const mounted = screen === 'playing' && camera === 'phone' && !blocked && !open
-  const showEmbed = pageVisible && Boolean(stream) && !blocked && (open || (!hiddenPlayer && (screen === 'playing' || screen === 'menu')))
+  const mounted = screen === 'playing' && camera !== 'third' && !blocked && !open
+  const showEmbed = pageVisible && Boolean(stream) && !blocked && (open || screen === 'playing')
   const playerMode = open ? 'configuring' : mounted ? 'mounted' : 'docked'
   const setPhoneMount = useCallback((element: HTMLElement | null) => {
     if (mounted) phoneMount.element = element
@@ -32,7 +31,6 @@ export function RideMusic({ open, blocked, onClose }: { open: boolean; blocked: 
   useEffect(() => {
     if (!open) return
     close.current?.focus()
-    setHiddenPlayer(false)
   }, [open])
   useEffect(() => {
     const sources = localUrls.current
@@ -74,7 +72,6 @@ export function RideMusic({ open, blocked, onClose }: { open: boolean; blocked: 
   function select(next: number) {
     setIndex(next)
     setMessage('')
-    setHiddenPlayer(false)
   }
 
   function addLink(event: FormEvent) {
@@ -134,7 +131,7 @@ export function RideMusic({ open, blocked, onClose }: { open: boolean; blocked: 
           </label>
           <button type="submit">Add link</button>
         </form>
-        <p>Music continues as you change cameras. YouTube and Spotify stay visible at the edge of the screen. Choose Phone to move the player to the handlebars.</p>
+        <p>Adding a YouTube link attempts to start playback. Its video stays on the visible handlebar phone while you ride; choose Phone for a closer view. Device audio files play as audio across camera views. YouTube controls its ads and requires its player to stay visible.</p>
         {queue.length > 0 && <div className="music-transport">
           <label className="feature-label">Play queue
             <select value={index} onChange={(event) => select(Number(event.target.value))}>
@@ -146,10 +143,7 @@ export function RideMusic({ open, blocked, onClose }: { open: boolean; blocked: 
             <button onClick={next} disabled={!next}>Next source</button>
             <button onClick={clearQueue}>Clear queue</button>
           </div>
-          {stream && screen === 'playing' && <button className="feature-primary" onClick={() => {
-            useGameStore.getState().setCamera('phone')
-            onClose()
-          }}>View on handlebars</button>}
+          {stream && screen === 'playing' && <button className="feature-primary" onClick={() => onClose()}>Return to ride</button>}
           {track && !stream && <label className="music-repeat"><input type="checkbox" checked={repeat} onChange={(event) => setRepeat(event.target.checked)} /> Repeat track</label>}
         </div>}
         <audio ref={player} className="music-audio" hidden={!track || Boolean(stream)} controls preload="metadata"
@@ -164,9 +158,9 @@ export function RideMusic({ open, blocked, onClose }: { open: boolean; blocked: 
         aria-label={`${stream.service} ride player`} ref={setPhoneMount}>
         <div className="phone-title">
           <span>{stream.service}</span>
-          {mounted && <button onClick={() => useGameStore.getState().setCamera('first')}>Ride view</button>}
+          {mounted && camera === 'phone' && <button onClick={() => useGameStore.getState().setCamera('first')}>Ride view</button>}
+          {mounted && camera !== 'phone' && <button onClick={() => useGameStore.getState().setCamera('phone')}>Phone view</button>}
           {!open && !mounted && screen === 'playing' && <button onClick={() => useGameStore.getState().setCamera('phone')}>Phone view</button>}
-          {!open && !mounted && <button aria-label="Hide player and pause music" title="Hide player and pause music" onClick={() => setHiddenPlayer(true)}>×</button>}
         </div>
         {stream.service === 'YouTube' ? <YouTubeScreen key={index}
           source={stream.source} playlist={stream.kind === 'playlist'} position={videoPositions.current.get(track)}
@@ -179,8 +173,8 @@ export function RideMusic({ open, blocked, onClose }: { open: boolean; blocked: 
     )}
     {mounted && !showEmbed && <div className="handlebar-player phone-mounted phone-empty" ref={setPhoneMount}>
       <span>HANDLEBAR PHONE</span>
-      {stream && hiddenPlayer ? <button onClick={() => setHiddenPlayer(false)}>Show player</button>
-        : <small>{track ? track.title : 'Press Music to load a video or playlist'}</small>}
+      <small>{track ? track.title : 'Press Music to load a video or playlist'}</small>
     </div>}
   </div>
 }
+

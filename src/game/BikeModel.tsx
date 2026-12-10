@@ -123,6 +123,53 @@ function joint(mesh: THREE.Object3D | null, a: THREE.Vector3, b: THREE.Vector3) 
 
 const PEDAL_ARM = 0.265
 
+function BikeComputer({ motion }: { motion: RefObject<BikeMotion> }) {
+  const screen = useMemo(() => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 256
+    canvas.height = 160
+    const texture = new THREE.CanvasTexture(canvas)
+    texture.colorSpace = THREE.SRGBColorSpace
+    return { canvas, texture, context: canvas.getContext('2d')! }
+  }, [])
+  const elapsed = useRef(0)
+  useFrame((_, dt) => {
+    elapsed.current += dt
+    if (elapsed.current < 0.12) return
+    elapsed.current = 0
+    const { context, canvas, texture } = screen
+    const speed = Math.round(motion.current.speed * 3.6)
+    context.fillStyle = '#091311'
+    context.fillRect(0, 0, canvas.width, canvas.height)
+    context.fillStyle = '#16352d'
+    context.fillRect(6, 6, 244, 148)
+    context.strokeStyle = '#59836d'
+    context.lineWidth = 2
+    context.strokeRect(8, 8, 240, 144)
+    context.font = '700 20px Arial'
+    context.fillStyle = '#b9d8c7'
+    context.fillText('RIDE COMPUTER', 17, 34)
+    context.font = '700 75px Arial'
+    context.fillStyle = '#f1f7dc'
+    context.fillText(String(speed).padStart(2, '0'), 16, 111)
+    context.font = '700 22px Arial'
+    context.fillStyle = '#c3d9b9'
+    context.fillText('KM/H', 159, 108)
+    context.fillStyle = motion.current.brake ? '#f48b42' : '#86c69b'
+    context.beginPath()
+    context.arc(218, 32, 7, 0, Math.PI * 2)
+    context.fill()
+    context.font = '700 14px Arial'
+    context.fillStyle = '#a5c6b1'
+    context.fillText(motion.current.brake ? 'BRAKE' : 'READY', 165, 139)
+    texture.needsUpdate = true
+  })
+  return <group position={[0, 0.205, -0.135]} rotation={[-0.36, 0, 0]}>
+    <mesh castShadow><boxGeometry args={[0.19, 0.12, 0.044]} /><meshStandardMaterial color="#283233" metalness={0.62} roughness={0.32} /></mesh>
+    <mesh position={[0, 0, 0.024]}><planeGeometry args={[0.166, 0.096]} /><meshBasicMaterial map={screen.texture} toneMapped={false} /></mesh>
+  </group>
+}
+
 function Rider({ crank, motion, color }: { crank: RefObject<number>; motion: RefObject<BikeMotion>; color: string }) {
   const limbs = useRef<(THREE.Mesh | null)[]>([])
   const shoes = useRef<(THREE.Mesh | null)[]>([])
@@ -253,8 +300,14 @@ export function BikeModel({ color, tyre, motion, cockpit = false, garage = false
     parts.forEach((part) => part.dispose())
     return geometry
   }, [])
+  const sleeves = useMemo(() => {
+    const parts = [-1, 1].map((side) => rod(v([side * 0.83, -0.105, 1.12]), v([side * 0.54, 0.192, 0.29]), 0.062, 0.088, 18))
+    const geometry = mergeGeometries(parts)
+    parts.forEach((part) => part.dispose())
+    return geometry
+  }, [])
   const forearms = useMemo(() => {
-    const parts = [-1, 1].map((side) => rod(v([side * 0.82, -0.095, 1.09]), v([side * 0.49, 0.254, 0.102]), 0.043, 0.079, 16))
+    const parts = [-1, 1].map((side) => rod(v([side * 0.54, 0.192, 0.29]), v([side * 0.49, 0.254, 0.102]), 0.043, 0.061, 16))
     const geometry = mergeGeometries(parts)
     parts.forEach((part) => part.dispose())
     return geometry
@@ -264,6 +317,8 @@ export function BikeModel({ color, tyre, motion, cockpit = false, garage = false
     [[0.109, -0.43, -0.145], [0.095, -0.09, -0.057], 0.032],
   ]), [])
   const lampTarget = useMemo(() => new THREE.Object3D(), [])
+  const hands = useRef<(THREE.Group | null)[]>([])
+  const fingers = useRef<(THREE.Group | null)[]>([])
   useFrame((_, dt) => {
     const { speed, steer, brake, pedal, lift, landing } = motion.current
     const omega = speed / (WHEEL_RADIUS * BIKE_SCALE)
@@ -277,6 +332,12 @@ export function BikeModel({ color, tyre, motion, cockpit = false, garage = false
     }
     levers.current.forEach((lever, index) => {
       if (lever) lever.rotation.y = THREE.MathUtils.damp(lever.rotation.y, brake ? (index === 0 ? 0.38 : -0.38) : 0, 26, dt)
+    })
+    hands.current.forEach((hand) => {
+      if (hand) hand.rotation.x = THREE.MathUtils.damp(hand.rotation.x, brake ? -0.10 : 0, 19, dt)
+    })
+    fingers.current.forEach((finger, index) => {
+      if (finger) finger.rotation.x = THREE.MathUtils.damp(finger.rotation.x, brake ? (index % 4 === 0 ? -0.3 : 0.42) : 0, 24, dt)
     })
     cadence.current = THREE.MathUtils.damp(cadence.current, pedal && !brake ? Math.min(12.1, 5.8 + speed * 0.43) : 0, pedal ? 11 : 19, dt)
     angle.current = (angle.current - cadence.current * dt) % (Math.PI * 2)
@@ -297,6 +358,7 @@ export function BikeModel({ color, tyre, motion, cockpit = false, garage = false
       <mesh position={[0, 0.192, -0.064]}>
         <boxGeometry args={[0.13, 0.047, 0.086]} /><meshStandardMaterial color="#364044" metalness={0.55} roughness={0.32} />
       </mesh>
+      {cockpit && <BikeComputer motion={motion} />}
       {[-1, 1].flatMap((x) => [-1, 1].map((z) => <mesh key={`${x}-${z}`} position={[x * 0.048, 0.216, -0.064 + z * 0.029]}>
         <cylinderGeometry args={[0.009, 0.009, 0.006, 6]} /><meshStandardMaterial color="#a6adae" metalness={0.79} roughness={0.29} />
       </mesh>))}
@@ -304,19 +366,36 @@ export function BikeModel({ color, tyre, motion, cockpit = false, garage = false
       <mesh position={[-0.123, -0.69, -0.237]} rotation={[0.38, 0, 0]}>
         <boxGeometry args={[0.061, 0.11, 0.079]} /><meshStandardMaterial color="#a5502b" metalness={0.64} roughness={0.38} />
       </mesh>
-      {phoneAnchor && <group ref={phoneAnchor} position={[0.389, 0.29, -0.115]}>
-        <mesh position={[0, -0.076, 0.084]} rotation={[0, 0, Math.PI / 2]}>
-          <cylinderGeometry args={[0.043, 0.043, 0.074, 16]} /><meshStandardMaterial color="#394246" metalness={0.63} roughness={0.38} />
+      {phoneAnchor && <group ref={phoneAnchor} position={[0, 0.49, -0.17]}>
+        <mesh position={[0, -0.31, 0.11]} rotation={[0, Math.PI / 2, 0]} castShadow>
+          <torusGeometry args={[0.052, 0.013, 8, 24]} /><meshStandardMaterial color="#354044" metalness={0.72} roughness={0.30} />
         </mesh>
-        <mesh position={[0, -0.031, 0.038]} rotation={[-0.68, 0, 0]}>
-          <boxGeometry args={[0.061, 0.121, 0.047]} /><meshStandardMaterial color="#252e32" metalness={0.43} roughness={0.44} />
+        <mesh position={[0, -0.224, 0.04]} rotation={[-0.25, 0, 0]} castShadow>
+          <boxGeometry args={[0.075, 0.12, 0.055]} /><meshStandardMaterial color="#283238" metalness={0.62} roughness={0.33} />
         </mesh>
-        <mesh rotation={[-0.78, 0, 0]} castShadow>
-          <boxGeometry args={[0.232, 0.323, 0.028]} /><meshStandardMaterial color="#182228" metalness={0.42} roughness={0.32} />
+        <mesh position={[0, -0.178, 0.034]} rotation={[-0.25, 0, 0]}>
+          <boxGeometry args={[0.29, 0.056, 0.035]} /><meshStandardMaterial color="#374348" metalness={0.68} roughness={0.31} />
         </mesh>
+        <mesh rotation={[-0.25, 0, 0]} castShadow>
+          <boxGeometry args={[0.34, 0.39, 0.036]} /><meshStandardMaterial color="#101719" metalness={0.5} roughness={0.3} />
+        </mesh>
+        <mesh position={[0, 0, 0.019]} rotation={[-0.25, 0, 0]}>
+          <boxGeometry args={[0.316, 0.365, 0.003]} /><meshStandardMaterial color="#172528" metalness={0.15} roughness={0.4} />
+        </mesh>
+        {[-1, 1].map((side) => <group key={side}>
+          <mesh position={[side * 0.167, 0, 0.021]}><boxGeometry args={[0.014, 0.327, 0.024]} /><meshStandardMaterial color="#788588" metalness={0.74} roughness={0.28} /></mesh>
+          <mesh position={[side * 0.147, -0.176, 0.021]}><boxGeometry args={[0.051, 0.015, 0.024]} /><meshStandardMaterial color="#788588" metalness={0.74} roughness={0.28} /></mesh>
+          <mesh position={[side * 0.147, 0.176, 0.021]}><boxGeometry args={[0.051, 0.015, 0.024]} /><meshStandardMaterial color="#788588" metalness={0.74} roughness={0.28} /></mesh>
+        </group>)}
+        <mesh position={[0, 0.222, 0.01]}><boxGeometry args={[0.055, 0.012, 0.016]} /><meshStandardMaterial color="#9ba8a8" metalness={0.8} roughness={0.29} /></mesh>
+        <mesh position={[0, -0.192, 0.019]}><boxGeometry args={[0.073, 0.018, 0.022]} /><meshStandardMaterial color="#7c898a" metalness={0.78} roughness={0.28} /></mesh>
+        <mesh position={[0, -0.192, 0.032]}><boxGeometry args={[0.035, 0.013, 0.005]} /><meshStandardMaterial color="#18201f" metalness={0.3} /></mesh>
       </group>}
-      {cockpit && <mesh geometry={forearms}><meshStandardMaterial color="#b17a57" roughness={0.89} /></mesh>}
-      {[-1, 1].map((side, index) => <group key={side} position={[side * 0.444, 0.233, 0.027]}>
+      {cockpit && <>
+        <mesh geometry={sleeves}><meshStandardMaterial color="#171b1b" roughness={0.86} /></mesh>
+        <mesh geometry={forearms}><meshStandardMaterial color="#bc8463" roughness={0.88} /></mesh>
+      </>}
+      {[-1, 1].map((side, index) => <group key={side} ref={(hand) => { hands.current[index] = hand }} position={[side * 0.444, 0.233, 0.027]}>
         <group rotation={[0, -side * 0.24, side * 0.16]}>
           <mesh rotation={[0, 0, Math.PI / 2]}><cylinderGeometry args={[0.043, 0.043, 0.170, 18]} /><meshStandardMaterial color="#1b2021" roughness={0.83} /></mesh>
           <mesh geometry={gripKnurling}><meshStandardMaterial color="#2d3839" roughness={0.75} /></mesh>
@@ -334,14 +413,19 @@ export function BikeModel({ color, tyre, motion, cockpit = false, garage = false
         </group>
         {cockpit ? <>
           <mesh position={[side * 0.031, 0.046, 0.047]} rotation={[0.14, side * 0.21, side * 0.29]} scale={[1.05, 0.61, 1.41]}>
-            <sphereGeometry args={[0.070, 19, 13]} /><meshStandardMaterial color="#278076" roughness={0.74} />
+            <sphereGeometry args={[0.070, 19, 13]} /><meshStandardMaterial color="#c89270" roughness={0.8} />
           </mesh>
-          <mesh position={[side * 0.064, 0.018, 0.108]} rotation={[1.17, 0, side * 0.36]}>
-            <cylinderGeometry args={[0.053, 0.059, 0.078, 15]} /><meshStandardMaterial color="#192426" roughness={0.93} />
+          <mesh position={[side * 0.064, 0.018, 0.108]} rotation={[-1.05, 0, side * 0.36]}>
+            <capsuleGeometry args={[0.053, 0.078, 5, 15]} /><meshStandardMaterial color="#bc8463" roughness={0.82} />
           </mesh>
-          {[-0.044, -0.013, 0.016, 0.041].map((x, finger) => <mesh key={x} position={[side * x, 0.027 - finger * 0.003, -0.028 + finger * 0.008]} rotation={[0.58, 0, side * (0.17 - finger * 0.06)]}>
-            <capsuleGeometry args={[0.0145, 0.042 - finger * 0.003, 4, 9]} /><meshStandardMaterial color="#203f3c" roughness={0.82} />
-          </mesh>)}
+          {[-0.044, -0.013, 0.016, 0.041].map((x, finger) => <group key={x} ref={(part) => { fingers.current[index * 4 + finger] = part }} position={[side * x, 0.027 - finger * 0.003, -0.028 + finger * 0.008]}>
+            <mesh rotation={[-1.05, 0, side * (0.17 - finger * 0.06)]}>
+              <capsuleGeometry args={[0.0125, 0.050 - finger * 0.003, 4, 9]} /><meshStandardMaterial color="#c89270" roughness={0.8} />
+            </mesh>
+            <mesh position={[0, -0.009, -0.032]} rotation={[-0.93, 0, side * (0.18 - finger * 0.05)]}>
+              <capsuleGeometry args={[0.0105, 0.024, 4, 8]} /><meshStandardMaterial color="#c89270" roughness={0.8} />
+            </mesh>
+          </group>)}
         </> : !garage && <mesh position={[0, 0.037, 0.018]} scale={[0.97, 0.66, 1.38]}><sphereGeometry args={[0.074, 14, 9]} /><meshStandardMaterial color="#313735" roughness={0.9} /></mesh>}
       </group>)}
       {headlight && <>
@@ -362,3 +446,4 @@ export function BikeModel({ color, tyre, motion, cockpit = false, garage = false
     {!cockpit && !garage && <Rider crank={angle} motion={motion} color={jersey} />}
   </group>
 }
+

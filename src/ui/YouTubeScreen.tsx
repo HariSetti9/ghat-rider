@@ -91,6 +91,7 @@ export function YouTubeScreen({ source, playlist, position, onPosition, onNextSo
     if (saved?.video && /^[\w-]{11}$/.test(saved.video)) embed.pathname = `/embed/${saved.video}`
     if (saved?.seconds && saved.seconds > 0) embed.searchParams.set('start', String(Math.floor(saved.seconds)))
     embed.searchParams.set('enablejsapi', '1')
+    embed.searchParams.set('autoplay', '1')
     embed.searchParams.set('origin', window.location.origin)
     embed.searchParams.set('rel', '0')
 
@@ -115,7 +116,11 @@ export function YouTubeScreen({ source, playlist, position, onPosition, onNextSo
       if (cancelled) return
       player.current = new api.Player(iframe, {
         events: {
-          onReady: () => { if (!cancelled) setReady(true) },
+          onReady: ({ target }) => {
+            if (cancelled) return
+            setReady(true)
+            target.playVideo()
+          },
           onStateChange: ({ target, data }) => {
             if (cancelled) return
             if (data === 1) setPlaying(true)
@@ -180,3 +185,4 @@ export function YouTubeScreen({ source, playlist, position, onPosition, onNextSo
     {warning && <small className="phone-status" role="status">{warning}</small>}
   </>
 }
+
