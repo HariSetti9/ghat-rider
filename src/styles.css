@@ -182,24 +182,7 @@ kbd { min-width: 46px; height: 46px; display: grid; place-items: center; border:
 .room-riders i { display: inline-block; width: .6em; height: .6em; margin-right: 6px; border-radius: 50%; }
 .feature-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .menu-tools { display: flex; gap: 7px; }
-.with-stream { padding-right: min(47vw, 480px); }
-.stream-player {
-  position: absolute;
-  z-index: 26;
-  top: 77px;
-  right: 20px;
-  width: clamp(208px, 26vw, 394px);
-  color: #eef3ed;
-  border: 1px solid #51605a;
-  background: #111a15;
-  pointer-events: auto;
-  box-shadow: 0 14px 35px #0007;
-}
-.stream-configuring { top: 50%; right: 4vw; transform: translateY(-50%); }
-.stream-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 4px; padding: 5px 8px; font-size: .73rem; }
-.stream-toolbar a { color: #f0d59a; }
-.stream-toolbar button { border: 1px solid #627265; background: #24342b; padding: 4px 7px; cursor: pointer; }
-.stream-player iframe { display: block; width: 100%; height: max(200px, min(14.7vw, 225px)); border: 0; background: #0e1210; }
+.music-overlay.with-stream { padding-right: 250px; }
 .weather-overlay { background: #0c161183; }
 .feature-panel.weather-panel { width: min(100%, 960px); }
 .weather-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 11px; margin-top: 17px; }
@@ -221,40 +204,44 @@ kbd { min-width: 46px; height: 46px; display: grid; place-items: center; border:
 .handlebar-player {
   position: absolute;
   z-index: 26;
-  width: clamp(214px, 22vw, 328px);
+  width: 220px;
+  padding: 4px 8px 6px;
   pointer-events: auto;
-  background: #0e1717;
+  background: linear-gradient(145deg, #242c2d, #0c1111 42%, #151a1a);
   color: #e8f3ef;
-  border: 5px solid #252d2b;
-  border-radius: 15px;
-  box-shadow: 0 3px 0 #090e0c, 0 14px 29px #0008;
-  overflow: hidden;
+  border: 2px solid #344044;
+  border-radius: 16px;
+  box-shadow: inset 0 0 0 1px #090b0b, 0 3px 0 #090e0c, 0 8px 18px #0008;
 }
 .phone-mounted {
-  left: var(--mount-x, 50vw);
-  top: min(var(--mount-y, 72vh), calc(100% - 148px));
-  transform: translate(-50%, -46%);
+  left: clamp(116px, var(--mount-x, 60vw), calc(100% - 116px));
+  top: clamp(50px, calc(var(--mount-y, 74vh) - 112px), calc(100% - 276px));
+  transform: translateX(-50%);
+  border-color: #576365;
 }
-.phone-configuring { top: 50%; right: 7vw; transform: translateY(-50%); width: clamp(220px, 33vw, 480px); }
-.phone-embed { height: max(200px, min(43vh, 267px)); width: 100%; background: #0d1414; }
-.phone-mounted .phone-embed { height: 200px; }
+.phone-mounted:not(.phone-empty)::after { content: ''; position: absolute; width: 3px; height: 31px; right: -4px; top: 62px; border-radius: 0 2px 2px 0; background: #576365; }
+.phone-configuring { top: 50%; right: 14px; transform: translateY(-50%); }
+.phone-docked { top: 76px; right: 12px; }
+.phone-embed { height: 200px; width: 100%; background: #0a0d0e; }
 .phone-embed iframe { display: block; width: 100%; height: 100%; border: 0; }
-.phone-title, .phone-transport { display: flex; gap: 4px; align-items: center; justify-content: space-between; padding: 4px 6px; }
-.phone-title span { padding-left: 4px; font-size: .75rem; }
+.phone-title, .phone-transport { display: flex; gap: 4px; align-items: center; }
+.phone-title { height: 29px; }
+.phone-title span { margin-right: auto; padding-inline-start: 3px; font-size: .68rem; }
+.phone-transport { margin-top: 4px; }
 .phone-title button, .phone-transport button {
-  min-height: 29px;
-  padding: 4px 7px;
+  min-height: 25px;
+  padding: 3px 5px;
   cursor: pointer;
   color: #e4eeea;
   border: 1px solid #394942;
   border-radius: 4px;
   background: #1c2a25;
-  font-size: .74rem;
+  font-size: .67rem;
 }
 .phone-transport button { flex: 1; }
 .phone-transport button:disabled { opacity: .45; cursor: default; }
 .phone-status { display: block; padding: 2px 8px 6px; color: #ebc781; }
-.phone-empty { display: grid; justify-content: center; width: clamp(110px, 13vw, 180px); gap: 4px; padding: 10px 5px; text-align: center; pointer-events: none; transform: translate(-50%, -96%); }
+.phone-empty { display: grid; justify-content: center; width: clamp(110px, 13vw, 169px); top: var(--mount-y, 74vh); gap: 4px; padding: 10px 5px; text-align: center; pointer-events: none; transform: translate(-50%, -50%); }
 .phone-empty span { letter-spacing: .1em; font: 700 .82rem 'Barlow Condensed', sans-serif; }
 .phone-empty small { font-size: .65rem; color: #a7beb1; }
 .route-widget { border: 1px solid #9aa98a47; color: #f5f3e4; text-align: left; cursor: pointer; gap: 7px; }
@@ -316,30 +303,28 @@ kbd { min-width: 46px; height: 46px; display: grid; place-items: center; border:
   .lift-controls { bottom: 157px; left: 17px; }
   .route-widget .trail-map { width: 55px; height: 80px; }
 }
-@media (max-width: 670px) {
+@media (max-width: 530px) and (orientation: portrait) {
   .phone-configuring { top: auto; bottom: 8px; right: 50%; transform: translateX(50%); }
-  .phone-configuring .phone-embed { height: 200px; }
-  .music-overlay.with-stream { padding-bottom: 295px; }
+  .music-overlay.with-stream { padding: 12px 12px 282px; }
+  .phone-docked { top: auto; bottom: 12px; }
+  body[data-riding='true'] .phone-docked { top: 65px; bottom: auto; }
 }
 @media (orientation: landscape) and (max-height: 530px) {
   .phone-configuring { top: 50%; bottom: auto; right: 8px; transform: translateY(-50%); }
-  .music-overlay.with-stream { padding-bottom: 8px; }
-  .phone-mounted { top: auto; bottom: 12px; transform: translateX(-50%); }
-  .phone-mounted .phone-embed { height: 200px; }
+  .music-overlay.with-stream { padding: 8px 236px 8px 8px; }
+  .phone-docked { top: 55px; right: 8px; }
   .lift-controls { bottom: 152px; }
   .hairpin-warning { top: 49px; }
+}
+@media (orientation: landscape) and (max-height: 420px) {
+  body[data-riding='true']:has(.phone-docked) .touch-controls { right: 236px; }
+  body[data-riding='true']:has(.phone-docked) .progress-cluster { inset: 68px auto auto 18px; }
+  body[data-riding='true']:has(.phone-docked) .route-widget .trail-map { width: 38px; height: 56px; }
+  .phone-mounted:not(.phone-empty) { left: clamp(113px, var(--mount-x, 56vw), calc(100% - 277px)); }
 }
 
 @media (max-width: 670px) {
   .weather-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .stream-player { top: 63px; right: 8px; }
-  .stream-configuring { top: auto; right: 8px; bottom: 8px; transform: none; }
-  .with-stream { padding: 10px 10px 243px; }
-}
-@media (orientation: landscape) and (max-height: 530px) {
-  .stream-player:not(.stream-configuring) { right: 8px; top: 50px; width: 206px; }
-  .stream-configuring { top: 50%; bottom: auto; transform: translateY(-50%); }
-  .with-stream { padding: 8px min(48vw, 420px) 8px 8px; }
 }
 
 @media (max-height: 540px) {

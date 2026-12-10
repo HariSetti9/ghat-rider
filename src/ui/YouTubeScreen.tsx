@@ -4,6 +4,7 @@ interface YouTubePlayer {
   nextVideo(): void
   previousVideo(): void
   playVideoAt(index: number): void
+  playVideo(): void
   pauseVideo(): void
   destroy(): void
   getPlaylist(): string[] | undefined
@@ -74,6 +75,7 @@ export function YouTubeScreen({ source, playlist, position, onPosition, onNextSo
   const player = useRef<YouTubePlayer | null>(null)
   const callbacks = useRef({ onNextSource, onPreviousSource, onPosition, position })
   const [ready, setReady] = useState(false)
+  const [playing, setPlaying] = useState(false)
   const [warning, setWarning] = useState('')
   useEffect(() => { callbacks.current = { onNextSource, onPreviousSource, onPosition, position } }, [onNextSource, onPreviousSource, onPosition, position])
 
@@ -82,6 +84,7 @@ export function YouTubeScreen({ source, playlist, position, onPosition, onNextSo
     if (!node) return
     let cancelled = false
     setReady(false)
+    setPlaying(false)
     setWarning('')
     const embed = new URL(source)
     const saved = callbacks.current.position
@@ -114,7 +117,10 @@ export function YouTubeScreen({ source, playlist, position, onPosition, onNextSo
         events: {
           onReady: () => { if (!cancelled) setReady(true) },
           onStateChange: ({ target, data }) => {
-            if (cancelled || data !== 0) return
+            if (cancelled) return
+            if (data === 1) setPlaying(true)
+            if (data === 2 || data === 5 || data === 0) setPlaying(false)
+            if (data !== 0) return
             const list = playlist ? target.getPlaylist() : undefined
             if (!playlist || (list?.length && target.getPlaylistIndex() >= list.length - 1)) {
               remember(target)
@@ -165,6 +171,10 @@ export function YouTubeScreen({ source, playlist, position, onPosition, onNextSo
     <div className="phone-embed" ref={mount} />
     <div className="phone-transport">
       <button disabled={!(ready && playlist) && !onPreviousSource} onClick={() => navigate(-1)}>Previous</button>
+      <button disabled={!ready} onClick={() => {
+        if (playing) player.current?.pauseVideo()
+        else player.current?.playVideo()
+      }}>{playing ? 'Pause' : 'Play'}</button>
       <button disabled={!(ready && playlist) && !onNextSource} onClick={() => navigate(1)}>Next</button>
     </div>
     {warning && <small className="phone-status" role="status">{warning}</small>}

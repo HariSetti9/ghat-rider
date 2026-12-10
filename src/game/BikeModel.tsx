@@ -10,6 +10,10 @@ const forward = new THREE.Vector3(0, 0, -1)
 const v = (point: XYZ) => new THREE.Vector3(...point)
 export const BIKE_SCALE = 0.61
 const WHEEL_RADIUS = 0.61
+const barSweep: XYZ[] = [
+  [-0.534, 0.247, 0.049], [-0.353, 0.218, 0.005], [-0.214, 0.174, -0.049],
+  [0, 0.17, -0.060], [0.214, 0.174, -0.049], [0.353, 0.218, 0.005], [0.534, 0.247, 0.049],
+]
 
 export interface BikeMotion {
   speed: number
@@ -34,6 +38,10 @@ function pipeBatch(pipes: Array<[XYZ, XYZ, number]>) {
   const geometry = mergeGeometries(parts)
   parts.forEach((part) => part.dispose())
   return geometry
+}
+
+function curvedTube(points: XYZ[], radius: number, segments: number, sides: number) {
+  return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points.map(v)), segments, radius, sides, false)
 }
 
 function Wheel({ spin, tyre, rear = false }: { spin: RefObject<THREE.Group | null>; tyre: TyreId; rear?: boolean }) {
@@ -217,23 +225,36 @@ export function BikeModel({ color, tyre, motion, cockpit = false, garage = false
     [[-0.13, -0.82, -0.24], [-0.104, -0.40, -0.14], 0.050],
     [[0.13, -0.82, -0.24], [0.104, -0.40, -0.14], 0.050],
     [[-0.105, -0.17, -0.07], [0.105, -0.17, -0.07], 0.051],
-    [[0, 0, 0], [0, 0.21, -0.06], 0.043],
-    [[-0.48, 0.22, 0.015], [-0.20, 0.197, -0.028], 0.029],
-    [[0.48, 0.22, 0.015], [0.20, 0.197, -0.028], 0.029],
-    [[-0.20, 0.197, -0.028], [0, 0.19, -0.06], 0.035],
-    [[0.20, 0.197, -0.028], [0, 0.19, -0.06], 0.035],
+    [[0, 0.025, 0.009], [0, 0.187, 0.024], 0.049],
+    [[0, 0.155, 0.041], [0, 0.17, -0.084], 0.046],
   ]), [])
+  const handlebar = useMemo(() => curvedTube(barSweep, 0.027, 40, 12), [])
+  const gripKnurling = useMemo(() => {
+    const rings = Array.from({ length: 11 }, (_, index) => {
+      const ring = new THREE.TorusGeometry(0.042, 0.0026, 4, 18)
+      ring.rotateY(Math.PI / 2)
+      ring.translate((index - 5) * 0.013, 0, 0)
+      return ring
+    })
+    const geometry = mergeGeometries(rings)
+    rings.forEach((ring) => ring.dispose())
+    return geometry
+  }, [])
+  const brakeBlades = useMemo(() => [-1, 1].map((side) => curvedTube(
+    [[0, 0, 0], [side * 0.047, -0.012, -0.039], [side * 0.118, -0.026, -0.059], [side * 0.173, -0.018, -0.039]],
+    0.010, 14, 8,
+  )), [])
   const cables = useMemo(() => {
-    const parts = [-1, 1].map((side) => new THREE.TubeGeometry(new THREE.CatmullRomCurve3([
-      v([side * 0.38, 0.2, -0.055]), v([side * 0.18, 0.14, -0.21]),
-      v([side * 0.06, -0.02, -0.18]), v([side * 0.12, -0.17, -0.07]),
-    ]), 17, 0.008, 5, false))
+    const parts = [-1, 1].map((side) => curvedTube([
+      [side * 0.34, 0.222, -0.026], [side * 0.22, 0.17, -0.164], [side * 0.094, 0.062, -0.207],
+      [-side * 0.052, -0.027, -0.142], [-side * 0.10, -0.21, -0.03],
+    ], 0.006, 24, 7))
     const geometry = mergeGeometries(parts)
     parts.forEach((part) => part.dispose())
     return geometry
   }, [])
   const forearms = useMemo(() => {
-    const parts = [-1, 1].map((side) => rod(v([side * 0.76, -0.06, 0.77]), v([side * 0.48, 0.25, 0.079]), 0.057, 0.097, 16))
+    const parts = [-1, 1].map((side) => rod(v([side * 0.82, -0.095, 1.09]), v([side * 0.49, 0.254, 0.102]), 0.043, 0.079, 16))
     const geometry = mergeGeometries(parts)
     parts.forEach((part) => part.dispose())
     return geometry
@@ -271,42 +292,55 @@ export function BikeModel({ color, tyre, motion, cockpit = false, garage = false
     <group ref={fork} position={[0, 1.48, -0.77]}>
       <group position={[0, -0.865, -0.25]}><Wheel spin={front} tyre={tyre} /></group>
       <mesh geometry={cockpitParts} castShadow><meshStandardMaterial color="#3d4548" metalness={0.62} roughness={0.38} /></mesh>
-      <mesh geometry={cables}><meshStandardMaterial color="#222b30" metalness={0.25} roughness={0.65} /></mesh>
-      <mesh position={[0, 0.201, -0.075]} rotation={[0.32, 0, 0]}>
-        <boxGeometry args={[0.13, 0.032, 0.12]} /><meshStandardMaterial color="#222b2f" metalness={0.75} roughness={0.32} />
+      <mesh geometry={handlebar} castShadow><meshStandardMaterial color="#394247" metalness={0.48} roughness={0.29} /></mesh>
+      <mesh geometry={cables}><meshStandardMaterial color="#1d252a" metalness={0.29} roughness={0.49} /></mesh>
+      <mesh position={[0, 0.192, -0.064]}>
+        <boxGeometry args={[0.13, 0.047, 0.086]} /><meshStandardMaterial color="#364044" metalness={0.55} roughness={0.32} />
       </mesh>
+      {[-1, 1].flatMap((x) => [-1, 1].map((z) => <mesh key={`${x}-${z}`} position={[x * 0.048, 0.216, -0.064 + z * 0.029]}>
+        <cylinderGeometry args={[0.009, 0.009, 0.006, 6]} /><meshStandardMaterial color="#a6adae" metalness={0.79} roughness={0.29} />
+      </mesh>))}
       <mesh geometry={suspension}><meshStandardMaterial color="#c9a871" metalness={0.86} roughness={0.24} /></mesh>
       <mesh position={[-0.123, -0.69, -0.237]} rotation={[0.38, 0, 0]}>
         <boxGeometry args={[0.061, 0.11, 0.079]} /><meshStandardMaterial color="#a5502b" metalness={0.64} roughness={0.38} />
       </mesh>
-      {phoneAnchor && <group ref={phoneAnchor} position={[0, 0.305, -0.15]}>
-        <mesh position={[0, -0.083, 0.045]} rotation={[0.31, 0, 0]}>
-          <boxGeometry args={[0.115, 0.17, 0.068]} /><meshStandardMaterial color="#202625" metalness={0.58} roughness={0.42} />
+      {phoneAnchor && <group ref={phoneAnchor} position={[0.389, 0.29, -0.115]}>
+        <mesh position={[0, -0.076, 0.084]} rotation={[0, 0, Math.PI / 2]}>
+          <cylinderGeometry args={[0.043, 0.043, 0.074, 16]} /><meshStandardMaterial color="#394246" metalness={0.63} roughness={0.38} />
         </mesh>
-        <mesh rotation={[-1.03, 0, 0]} castShadow>
-          <boxGeometry args={[0.35, 0.205, 0.031]} /><meshStandardMaterial color="#111a19" metalness={0.48} roughness={0.28} />
+        <mesh position={[0, -0.031, 0.038]} rotation={[-0.68, 0, 0]}>
+          <boxGeometry args={[0.061, 0.121, 0.047]} /><meshStandardMaterial color="#252e32" metalness={0.43} roughness={0.44} />
+        </mesh>
+        <mesh rotation={[-0.78, 0, 0]} castShadow>
+          <boxGeometry args={[0.232, 0.323, 0.028]} /><meshStandardMaterial color="#182228" metalness={0.42} roughness={0.32} />
         </mesh>
       </group>}
       {cockpit && <mesh geometry={forearms}><meshStandardMaterial color="#b17a57" roughness={0.89} /></mesh>}
-      {[-1, 1].map((side, index) => <group key={side} position={[side * 0.427, 0.218, 0.006]}>
-        <mesh rotation={[0, 0, Math.PI / 2]}><cylinderGeometry args={[0.044, 0.047, 0.162, 18]} /><meshStandardMaterial color="#1c2323" roughness={0.88} /></mesh>
-        {[-1, 1].map((end) => <mesh key={end} position={[end * 0.081, 0, 0]} rotation={[0, 0, Math.PI / 2]}>
-          <cylinderGeometry args={[0.044, 0.045, 0.015, 16]} /><meshStandardMaterial color="#747c79" metalness={0.82} roughness={0.29} />
-        </mesh>)}
-        <group ref={(lever) => { levers.current[index] = lever }} position={[-side * 0.061, -0.016, -0.025]}>
-          <mesh position={[side * 0.053, -0.024, -0.047]} rotation={[0, side * 0.33, -side * 1.39]}>
-            <capsuleGeometry args={[0.013, 0.116, 4, 10]} /><meshStandardMaterial color="#a4aeab" metalness={0.87} roughness={0.32} />
+      {[-1, 1].map((side, index) => <group key={side} position={[side * 0.444, 0.233, 0.027]}>
+        <group rotation={[0, -side * 0.24, side * 0.16]}>
+          <mesh rotation={[0, 0, Math.PI / 2]}><cylinderGeometry args={[0.043, 0.043, 0.170, 18]} /><meshStandardMaterial color="#1b2021" roughness={0.83} /></mesh>
+          <mesh geometry={gripKnurling}><meshStandardMaterial color="#2d3839" roughness={0.75} /></mesh>
+          {[-1, 1].map((end) => <mesh key={end} position={[end * 0.086, 0, 0]} rotation={[0, 0, Math.PI / 2]}>
+            <cylinderGeometry args={[0.044, 0.044, 0.014, 16]} /><meshStandardMaterial color="#93a0a2" metalness={0.72} roughness={0.36} />
+          </mesh>)}
+        </group>
+        <mesh position={[-side * 0.101, 0.018, -0.033]} rotation={[0, side * 0.23, 0]}>
+          <boxGeometry args={[0.072, 0.039, 0.062]} /><meshStandardMaterial color="#424e52" metalness={0.44} roughness={0.31} />
+        </mesh>
+        <group ref={(lever) => { levers.current[index] = lever }} position={[-side * 0.112, -0.012, -0.037]}>
+          <mesh geometry={brakeBlades[index]}>
+            <meshStandardMaterial color="#a3abad" metalness={0.73} roughness={0.29} />
           </mesh>
         </group>
         {cockpit ? <>
-          <mesh position={[side * 0.029, 0.044, 0.039]} rotation={[0.14, side * 0.21, side * 0.29]} scale={[1.12, 0.64, 1.45]}>
-            <sphereGeometry args={[0.080, 17, 11]} /><meshStandardMaterial color="#215f57" roughness={0.67} />
+          <mesh position={[side * 0.031, 0.046, 0.047]} rotation={[0.14, side * 0.21, side * 0.29]} scale={[1.05, 0.61, 1.41]}>
+            <sphereGeometry args={[0.070, 19, 13]} /><meshStandardMaterial color="#278076" roughness={0.74} />
           </mesh>
-          <mesh position={[side * 0.086, 0.023, 0.105]} rotation={[1.2, 0, side * 0.38]}>
-            <cylinderGeometry args={[0.074, 0.077, 0.09, 12]} /><meshStandardMaterial color="#172220" roughness={0.92} />
+          <mesh position={[side * 0.064, 0.018, 0.108]} rotation={[1.17, 0, side * 0.36]}>
+            <cylinderGeometry args={[0.053, 0.059, 0.078, 15]} /><meshStandardMaterial color="#192426" roughness={0.93} />
           </mesh>
-          {[-0.04, -0.009, 0.024, 0.056].map((x) => <mesh key={x} position={[x, 0.025, -0.033]} rotation={[0.52, 0, 0]}>
-            <capsuleGeometry args={[0.0175, 0.047, 4, 9]} /><meshStandardMaterial color="#18312d" roughness={0.8} />
+          {[-0.044, -0.013, 0.016, 0.041].map((x, finger) => <mesh key={x} position={[side * x, 0.027 - finger * 0.003, -0.028 + finger * 0.008]} rotation={[0.58, 0, side * (0.17 - finger * 0.06)]}>
+            <capsuleGeometry args={[0.0145, 0.042 - finger * 0.003, 4, 9]} /><meshStandardMaterial color="#203f3c" roughness={0.82} />
           </mesh>)}
         </> : !garage && <mesh position={[0, 0.037, 0.018]} scale={[0.97, 0.66, 1.38]}><sphereGeometry args={[0.074, 14, 9]} /><meshStandardMaterial color="#313735" roughness={0.9} /></mesh>}
       </group>)}

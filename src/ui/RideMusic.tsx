@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { phoneMount } from '../game/riderPose'
 import { useGameStore } from '../store/useGameStore'
 import { readMusicLink, type Embed } from './musicLink'
@@ -15,17 +15,25 @@ export function RideMusic({ open, blocked, onClose }: { open: boolean; blocked: 
   const [url, setUrl] = useState('')
   const [message, setMessage] = useState('')
   const [repeat, setRepeat] = useState(false)
+  const [hiddenPlayer, setHiddenPlayer] = useState(false)
   const [pageVisible, setPageVisible] = useState(!document.hidden)
   const close = useRef<HTMLButtonElement>(null)
   const screen = useGameStore((state) => state.screen)
-  const status = useGameStore((state) => state.status)
   const camera = useGameStore((state) => state.cameraMode)
   const track = queue[index]
   const stream = track?.embed
-  const mounted = screen === 'playing' && status === 'riding' && camera === 'phone' && !blocked
-  const showEmbed = (open || mounted) && pageVisible && Boolean(stream)
+  const mounted = screen === 'playing' && camera === 'phone' && !blocked && !open
+  const showEmbed = pageVisible && Boolean(stream) && !blocked && (open || (!hiddenPlayer && (screen === 'playing' || screen === 'menu')))
+  const playerMode = open ? 'configuring' : mounted ? 'mounted' : 'docked'
+  const setPhoneMount = useCallback((element: HTMLElement | null) => {
+    if (mounted) phoneMount.element = element
+  }, [mounted])
 
-  useEffect(() => { if (open) close.current?.focus() }, [open])
+  useEffect(() => {
+    if (!open) return
+    close.current?.focus()
+    setHiddenPlayer(false)
+  }, [open])
   useEffect(() => {
     const sources = localUrls.current
     const onVisibility = () => setPageVisible(!document.hidden)
@@ -66,6 +74,7 @@ export function RideMusic({ open, blocked, onClose }: { open: boolean; blocked: 
   function select(next: number) {
     setIndex(next)
     setMessage('')
+    setHiddenPlayer(false)
   }
 
   function addLink(event: FormEvent) {
@@ -103,11 +112,10 @@ export function RideMusic({ open, blocked, onClose }: { open: boolean; blocked: 
 
   const previous = index > 0 ? () => select(index - 1) : undefined
   const next = index + 1 < queue.length ? () => select(index + 1) : undefined
-  return <>
+  return <div role={open ? 'dialog' : undefined} aria-modal={open || undefined} aria-labelledby={open ? 'music-title' : undefined}
+    onKeyDown={(event) => { if (open && event.key === 'Escape') onClose() }}>
     <div className={stream ? 'feature-overlay music-overlay with-stream' : 'feature-overlay music-overlay'} hidden={!open}>
-      <section className="feature-panel" role="dialog" aria-modal="true" aria-labelledby="music-title" onKeyDown={(event) => {
-        if (event.key === 'Escape') onClose()
-      }}>
+      <section className="feature-panel">
         <header><h2 id="music-title">Ride music</h2><button ref={close} onClick={onClose}>Back to game</button></header>
         <label className="feature-label">Audio files from your device
           <input type="file" multiple accept="audio/*,.mp3,.m4a,.wav,.ogg,.flac" onChange={(event) => {
@@ -126,7 +134,7 @@ export function RideMusic({ open, blocked, onClose }: { open: boolean; blocked: 
           </label>
           <button type="submit">Add link</button>
         </form>
-        <p>Audio files and direct streams play in any camera. Embedded players are available in the handlebar Phone camera.</p>
+        <p>Music continues as you change cameras. YouTube and Spotify stay visible at the edge of the screen. Choose Phone to move the player to the handlebars.</p>
         {queue.length > 0 && <div className="music-transport">
           <label className="feature-label">Play queue
             <select value={index} onChange={(event) => select(Number(event.target.value))}>
@@ -152,13 +160,14 @@ export function RideMusic({ open, blocked, onClose }: { open: boolean; blocked: 
       </section>
     </div>
     {showEmbed && track && stream && (
-      <aside className={open ? 'handlebar-player phone-configuring' : 'handlebar-player phone-mounted'}
-        aria-label={`${stream.service} on handlebar phone`}
-        ref={(element) => { phoneMount.element = !open ? element : null }}>
-        <div className="phone-title"><span>{stream.service}</span><button onClick={() => {
-          if (open) return clearQueue()
-          useGameStore.getState().setCamera('first')
-        }}>{open ? 'Clear music' : 'Close phone'}</button></div>
+      <aside className={`handlebar-player phone-${playerMode}`}
+        aria-label={`${stream.service} ride player`} ref={setPhoneMount}>
+        <div className="phone-title">
+          <span>{stream.service}</span>
+          {mounted && <button onClick={() => useGameStore.getState().setCamera('first')}>Ride view</button>}
+          {!open && !mounted && screen === 'playing' && <button onClick={() => useGameStore.getState().setCamera('phone')}>Phone view</button>}
+          {!open && !mounted && <button aria-label="Hide player and pause music" title="Hide player and pause music" onClick={() => setHiddenPlayer(true)}>×</button>}
+        </div>
         {stream.service === 'YouTube' ? <YouTubeScreen key={index}
           source={stream.source} playlist={stream.kind === 'playlist'} position={videoPositions.current.get(track)}
           onPosition={(position) => videoPositions.current.set(track, position)}
@@ -168,8 +177,10 @@ export function RideMusic({ open, blocked, onClose }: { open: boolean; blocked: 
           </div>}
       </aside>
     )}
-    {mounted && !stream && <div className="handlebar-player phone-mounted phone-empty" ref={(element) => { phoneMount.element = element }}>
-      <span>HANDLEBAR PHONE</span><small>{track ? track.title : 'Press MUSIC to load a video or playlist'}</small>
+    {mounted && !showEmbed && <div className="handlebar-player phone-mounted phone-empty" ref={setPhoneMount}>
+      <span>HANDLEBAR PHONE</span>
+      {stream && hiddenPlayer ? <button onClick={() => setHiddenPlayer(false)}>Show player</button>
+        : <small>{track ? track.title : 'Press Music to load a video or playlist'}</small>}
     </div>}
-  </>
+  </div>
 }

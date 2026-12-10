@@ -54,7 +54,7 @@ The build needs no environment variables or paid services. Friend rooms use the 
 
 ## Music and friend rooms
 
-Open **Music** from the menu or ride HUD, or press **M**. Add device audio files, direct HTTPS audio URLs, YouTube links, or Spotify Share links to the queue. Device audio and direct streams play in any camera. Cycle **CAM** to **Phone** for the embedded player. YouTube playlists have Previous and Next controls and pause when the Phone view closes. Embedded media is subject to the provider's availability.
+Open **Music** from the menu or ride HUD, or press **M**. Add device audio files, direct HTTPS audio URLs, YouTube links, or Spotify Share links to the queue. The same embedded player moves between a corner and the handlebar mount as you change cameras. Use **Play** below the YouTube video to start playback while keeping the keyboard on the game. The corner player's close button hides and pauses the video. Device audio and direct streams play with the view clear.
 
 Choose **Ride with Friends → Create room** and share the four-letter code or copy the invite link. Each rider chooses **Start Endless Ride** once connected. The host must keep the room open. Rooms are live sessions and disappear when the host leaves. Restrictive networks may prevent browsers from establishing a direct WebRTC connection.
 
