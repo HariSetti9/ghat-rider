@@ -70,4 +70,3 @@ Pause, camera switching, settings and fullscreen are deliberately on-screen cont
 ## License and location note
 
 The route is fictional and only inspired by the atmosphere of Araku Valley. It is not a geographic reconstruction.
-
