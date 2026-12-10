@@ -6,6 +6,7 @@ import { useGameStore } from '../store/useGameStore'
 import { roadFrame } from './track'
 import { World } from './World'
 import { BicycleController } from './Bicycle'
+import { FriendRiders } from './FriendRiders'
 
 function CinematicCamera() {
   const screen = useGameStore((s) => s.screen)
@@ -15,11 +16,10 @@ function CinematicCamera() {
   useEffect(() => { camera.up.set(0, 1, 0) }, [camera])
   useFrame(({ clock }) => {
     if (screen === 'playing' || screen === 'garage') return
-    const t = 0.055 + Math.sin(clock.elapsedTime * 0.035) * 0.022
-    const { point } = roadFrame(t)
-    desired.set(point.x + 15 + Math.sin(clock.elapsedTime * 0.07) * 3.5, point.y + 6.4, point.z + 15)
-    target.copy(point).add(new THREE.Vector3(0, 1.45, -2.5))
-    camera.position.lerp(desired, 0.025)
+    const { point } = roadFrame(0.021)
+    desired.set(point.x + 22 + Math.sin(clock.elapsedTime * 0.10) * 5, point.y + 9.4, point.z + 21)
+    target.copy(point).add(new THREE.Vector3(-62, 23, -104))
+    camera.position.lerp(desired, camera.position.distanceToSquared(desired) > 100_000 ? 1 : 0.045)
     camera.lookAt(target)
   })
   return null
@@ -28,15 +28,16 @@ function CinematicCamera() {
 function GarageCamera() {
   const screen = useGameStore((s) => s.screen)
   const { camera } = useThree()
-  const { point } = roadFrame(0.035)
+  const { point } = roadFrame(0.012)
   useEffect(() => {
     if (screen !== 'garage') return
-    camera.position.set(point.x + 5.4, point.y + 3.6, point.z + 5.8)
+    camera.position.set(point.x + 3.1, point.y + 1.6, point.z + 2.6)
     camera.up.set(0, 1, 0)
     camera.lookAt(point.x, point.y + 1.45, point.z)
   }, [camera, point.x, point.y, point.z, screen])
   if (screen !== 'garage') return null
-  return <OrbitControls target={[point.x, point.y + 1.5, point.z]} minDistance={4.5} maxDistance={10} enablePan={false} autoRotate autoRotateSpeed={0.55} />
+  const { side } = roadFrame(0.012)
+  return <OrbitControls target={[point.x + side.x * 1.45, point.y + 0.63, point.z + side.z * 1.45]} minDistance={1.85} maxDistance={7} maxPolarAngle={1.49} enablePan={false} autoRotate autoRotateSpeed={0.75} />
 }
 
 export function GameScene({ onReady }: { onReady: () => void }) {
@@ -47,17 +48,18 @@ export function GameScene({ onReady }: { onReady: () => void }) {
       className="game-canvas"
       dpr={dpr as [number, number]}
       shadows={quality !== 'low'}
-      camera={{ fov: 58, near: 0.08, far: 1200, position: [26, 124, 82] }}
+      camera={{ fov: 58, near: 0.055, far: 2600, position: [32, 118, 57] }}
       gl={{ antialias: quality !== 'low', powerPreference: 'high-performance', alpha: false }}
       onCreated={({ gl }) => {
         gl.toneMapping = THREE.ACESFilmicToneMapping
-        gl.toneMappingExposure = 0.82
+        gl.toneMappingExposure = 1.02
         onReady()
       }}
     >
       <Suspense fallback={null}>
         <World />
         <BicycleController />
+        <FriendRiders />
         <CinematicCamera />
         <GarageCamera />
       </Suspense>

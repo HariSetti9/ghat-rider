@@ -18,7 +18,12 @@ export default function App() {
   const screen = useGameStore((s) => s.screen)
 
   useEffect(() => {
-    const activateAudio = () => { void rideAudio.init() }
+    const activateAudio = () => {
+      const config = useGameStore.getState().settings
+      void rideAudio.init().then(() => {
+        rideAudio.configure(config.masterVolume, config.environmentVolume, config.effectsVolume, config.muted)
+      }).catch(() => { /* The ride is available even if Web Audio is blocked. */ })
+    }
     window.addEventListener('pointerdown', activateAudio, { once: true })
     window.addEventListener('keydown', activateAudio, { once: true })
     return () => { window.removeEventListener('pointerdown', activateAudio); window.removeEventListener('keydown', activateAudio) }
@@ -33,6 +38,7 @@ export default function App() {
     const onKey = (active: boolean) => (event: KeyboardEvent) => {
       const input = keyMap[event.key]
       if (!input || screen !== 'playing') return
+      if (active && (useGameStore.getState().status !== 'riding' || (event.target instanceof Element && event.target.closest('.feature-panel')))) return
       event.preventDefault()
       useGameStore.getState().setInput(input, active)
     }

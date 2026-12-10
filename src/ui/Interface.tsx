@@ -1,10 +1,14 @@
-import { useEffect, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { useGameStore } from '../store/useGameStore'
-import { bikes } from '../game/track'
-import type { BikeId, Quality, TyreId, Weather } from '../types'
+import { bikes, finishProgress, ROUTE_KM, trackSamples } from '../game/track'
+import { useFriends } from '../game/friends'
+import { FriendRoom, inviteFromLocation } from './FriendRoom'
+import { RideMusic } from './RideMusic'
+import { WeatherPanel } from './WeatherPanel'
+import type { BikeId, Quality, TyreId } from '../types'
 
 const mountains = [
-  { name: 'Araku Valley', state: 'READY', difficulty: 'EASY', distance: '4.8 KM', elevation: '1,180 M', weather: 'CLEAR / FOG / RAIN', copy: 'Coffee-green ridges, open valleys and a fast flowing descent.' },
+  { name: 'Araku Valley', state: 'READY', difficulty: 'EASY', distance: `${ROUTE_KM.toFixed(2)} KM`, elevation: '1,180 M', weather: 'CLEAR / FOG / RAIN', copy: 'Coffee-green ridges, open valleys and a fast flowing descent.' },
   { name: 'Lambasingi', state: 'LOCKED', difficulty: 'MEDIUM', distance: '—', elevation: '—', weather: 'DENSE FOG', copy: 'Cold forest roads and reduced visibility. In development.' },
   { name: 'Kolli Hills', state: 'LOCKED', difficulty: 'HARD', distance: '—', elevation: '—', weather: 'DRY', copy: 'Seventy bends and uncompromising braking zones. In development.' },
   { name: 'Himalayan Escape', state: 'LOCKED', difficulty: 'EXTREME', distance: '—', elevation: '—', weather: 'UNSTABLE', copy: 'A narrow high-altitude route above the tree line. In development.' },
@@ -14,24 +18,32 @@ function Brand() {
   return <div className="brand"><span className="brand-mark" /> <span>GHAT RIDER</span></div>
 }
 
-function MenuScreen() {
+type Panel = 'music' | 'friends' | 'weather'
+
+function MenuScreen({ openPanel }: { openPanel: (panel: Panel) => void }) {
   const setScreen = useGameStore((s) => s.setScreen)
   const startRide = useGameStore((s) => s.startRide)
   return (
     <main className="menu-screen screen-layer">
-      <header className="topbar"><Brand /><div className="route-badge"><span>ARAKU ROUTE</span><b>LIVE BUILD 01</b></div></header>
+      <header className="topbar"><Brand /><div className="menu-tools">
+        <button className="back-button" onClick={() => openPanel('weather')}>WEATHER</button>
+        <button className="back-button" onClick={() => openPanel('music')}>MUSIC</button>
+      </div></header>
       <section className="hero-copy">
         <div className="eyebrow">A REAL-TIME MOUNTAIN DESCENT</div>
         <h1>BEYOND<br /><span>THE EDGE</span></h1>
         <p>No engine. No shortcuts.<br />Just you and the mountain.</p>
         <div className="menu-actions">
-          <button className="primary-action" onClick={startRide}><span>PLAY NOW</span><small>FREE RIDE · ARAKU</small></button>
+          <button className="primary-action" onClick={() => startRide()}><span>PLAY NOW</span><small>FREE RIDE · ARAKU</small></button>
+          <div className="menu-action-row">
+            <button onClick={() => startRide('endless')}>ENDLESS RIDE</button>
+            <button onClick={() => openPanel('friends')}>RIDE WITH FRIENDS</button>
+          </div>
           <button onClick={() => setScreen('mountains')}>MOUNTAIN SELECTION</button>
           <button onClick={() => setScreen('garage')}>BICYCLE GARAGE</button>
           <div className="menu-action-row"><button onClick={() => setScreen('settings')}>SETTINGS</button><button onClick={() => setScreen('howto')}>HOW TO PLAY</button></div>
         </div>
       </section>
-      <footer className="menu-footer"><span>PROCEDURAL 3D TERRAIN</span><span>REAL-TIME WEATHER</span><span>PHYSICS DRIVEN</span></footer>
     </main>
   )
 }
@@ -58,7 +70,7 @@ function MountainScreen() {
           <div className="route-status">{mountain.state}</div>
           <h3>{mountain.name}</h3><p>{mountain.copy}</p>
           <dl><div><dt>DIFFICULTY</dt><dd>{mountain.difficulty}</dd></div><div><dt>ROUTE</dt><dd>{mountain.distance}</dd></div><div><dt>ELEVATION</dt><dd>{mountain.elevation}</dd></div><div><dt>CONDITIONS</dt><dd>{mountain.weather}</dd></div></dl>
-          {selected === 0 ? <button className="primary-action compact" onClick={startRide}><span>RIDE ARAKU</span><small>START FREE RIDE</small></button> : <button className="locked-action" disabled>ROUTE IN DEVELOPMENT</button>}
+          {selected === 0 ? <button className="primary-action compact" onClick={() => startRide()}><span>RIDE ARAKU</span><small>START FREE RIDE</small></button> : <button className="locked-action" disabled>ROUTE IN DEVELOPMENT</button>}
         </aside>
       </section>
     </main>
@@ -100,7 +112,7 @@ function RangeSetting({ label, value, onChange, min = 0, max = 1, step = 0.01 }:
   return <label className="setting-row"><span>{label}<small>{Math.round(value * (max <= 1 ? 100 : 1))}{max <= 1 ? '%' : ''}</small></span><input type="range" min={min} max={max} step={step} value={value} onChange={(e) => onChange(Number(e.target.value))} /></label>
 }
 
-function SettingsScreen() {
+function SettingsScreen({ openPanel }: { openPanel: (panel: Panel) => void }) {
   const settings = useGameStore((s) => s.settings)
   const setSettings = useGameStore((s) => s.setSettings)
   const reset = useGameStore((s) => s.resetProgress)
@@ -110,7 +122,7 @@ function SettingsScreen() {
       <section className="settings-content">
         <div className="section-heading"><span>RIDE CONFIGURATION</span><h2>SYSTEM<br />SETTINGS</h2></div>
         <div className="settings-columns">
-          <div className="settings-group"><h3>GRAPHICS & WEATHER</h3><label className="select-row"><span>QUALITY</span><select value={settings.quality} onChange={(e) => setSettings({ quality: e.target.value as Quality })}>{['low', 'medium', 'high', 'ultra'].map((v) => <option key={v}>{v}</option>)}</select></label><label className="select-row"><span>WEATHER</span><select value={settings.weather} onChange={(e) => setSettings({ weather: e.target.value as Weather })}>{['clear', 'fog', 'rain', 'sunset', 'night'].map((v) => <option key={v}>{v}</option>)}</select></label><label className="toggle-row"><span>MOTION EFFECTS</span><input type="checkbox" checked={settings.motionEffects} onChange={(e) => setSettings({ motionEffects: e.target.checked })} /></label><RangeSetting label="CAMERA SHAKE" value={settings.cameraShake} onChange={(cameraShake) => setSettings({ cameraShake })} /></div>
+          <div className="settings-group"><h3>GRAPHICS & WEATHER</h3><label className="select-row"><span>QUALITY</span><select value={settings.quality} onChange={(e) => setSettings({ quality: e.target.value as Quality })}>{['low', 'medium', 'high', 'ultra'].map((v) => <option key={v}>{v}</option>)}</select></label><div className="select-row"><span>WEATHER</span><button className="back-button" onClick={() => openPanel('weather')}>Choose preset</button></div><label className="toggle-row"><span>MOTION EFFECTS</span><input type="checkbox" checked={settings.motionEffects} onChange={(e) => setSettings({ motionEffects: e.target.checked })} /></label><RangeSetting label="CAMERA SHAKE" value={settings.cameraShake} onChange={(cameraShake) => setSettings({ cameraShake })} /></div>
           <div className="settings-group"><h3>AUDIO</h3><label className="toggle-row"><span>MUTE ALL</span><input type="checkbox" checked={settings.muted} onChange={(e) => setSettings({ muted: e.target.checked })} /></label><RangeSetting label="MASTER" value={settings.masterVolume} onChange={(masterVolume) => setSettings({ masterVolume })} /><RangeSetting label="ENVIRONMENT" value={settings.environmentVolume} onChange={(environmentVolume) => setSettings({ environmentVolume })} /><RangeSetting label="RIDE EFFECTS" value={settings.effectsVolume} onChange={(effectsVolume) => setSettings({ effectsVolume })} /></div>
           <div className="settings-group"><h3>CONTROLS</h3><RangeSetting label="STEERING" value={settings.steeringSensitivity} min={0.65} max={1.35} step={0.05} onChange={(steeringSensitivity) => setSettings({ steeringSensitivity })} /><p className="settings-note">Riding always uses only the four arrow keys. Camera, pause, restart and fullscreen stay on-screen.</p><button className="danger-button" onClick={reset}>RESET SAVED PROGRESS</button></div>
         </div>
@@ -125,9 +137,29 @@ function HowToScreen() {
   )
 }
 
-function RouteIndicator({ progress }: { progress: number }) {
-  const y = 96 - progress * 82
-  return <svg className="route-map" viewBox="0 0 60 106" aria-label="Route progress"><path d="M38 100 C8 88 52 73 25 59 C7 47 51 35 28 18 C20 12 31 8 33 5" /><circle cx={progress < 0.2 ? 38 : progress < 0.45 ? 22 : progress < 0.7 ? 36 : 30} cy={y} r="4" /></svg>
+function minimap(samples: typeof trackSamples) {
+  const xs = samples.map((point) => point.x)
+  const zs = samples.map((point) => point.z)
+  const minimumX = Math.min(...xs)
+  const minimumZ = Math.min(...zs)
+  const width = Math.max(...xs) - minimumX
+  const scale = Math.min(48 / width, 94 / (Math.max(...zs) - minimumZ))
+  const center = (60 - width * scale) / 2
+  const coordinates = samples.map((point) => [center + (point.x - minimumX) * scale, 6 + (point.z - minimumZ) * scale])
+  const path = coordinates.filter((_, index) => index % 4 === 0 || index === coordinates.length - 1)
+    .map(([x, y], index) => `${index === 0 ? 'M' : 'L'}${x.toFixed(2)} ${y.toFixed(2)}`).join(' ')
+  return { path, coordinates }
+}
+
+const descentMap = minimap(trackSamples.slice(0, Math.round(finishProgress * (trackSamples.length - 1)) + 1))
+const circuitMap = minimap(trackSamples)
+
+function RouteIndicator({ progress, endless }: { progress: number; endless: boolean }) {
+  const { coordinates, path } = endless ? circuitMap : descentMap
+  const [x, y] = coordinates[Math.round((coordinates.length - 1) * progress)]
+  return <svg className="route-map" viewBox="0 0 60 106" role="img" aria-label="Route progress">
+    <path d={path} /><circle cx={x} cy={y} r="3.7" />
+  </svg>
 }
 
 function FullscreenButton() {
@@ -137,7 +169,11 @@ function FullscreenButton() {
   return <button onClick={toggle}>{active ? 'EXIT FULL' : 'FULLSCREEN'}</button>
 }
 
-function HUD() {
+function HUD({ openPanel }: { openPanel: (panel: Panel) => void }) {
+  const endless = useGameStore((s) => s.endless)
+  const phase = useFriends((s) => s.phase)
+  const riderCount = useFriends((s) => s.riders.length)
+  const roomActive = phase === 'hosting' || phase === 'joined'
   const telemetry = useGameStore((s) => s.telemetry)
   const cameraMode = useGameStore((s) => s.cameraMode)
   const toggleCamera = useGameStore((s) => s.toggleCamera)
@@ -146,8 +182,8 @@ function HUD() {
   const [cinematic, setCinematic] = useState(false)
   return (
     <div className={cinematic ? 'hud cinematic' : 'hud'}>
-      <div className="hud-top"><Brand /><div className="hud-controls"><button onClick={toggleCamera}>{cameraMode === 'first' ? 'CAM: RIDER' : 'CAM: CHASE'}</button><button onClick={() => { pause(); setScreen('settings') }}>SETTINGS</button><FullscreenButton /><button onClick={pause}>PAUSE</button></div></div>
-      {!cinematic && <><div className="speed-cluster"><span className="speed-value">{Math.round(telemetry.speed)}</span><div><b>KM/H</b><small>{telemetry.gradient >= 0 ? 'DESCENT' : 'CLIMB'} {Math.abs(telemetry.gradient).toFixed(1)}%</small></div></div><div className="progress-cluster"><RouteIndicator progress={telemetry.progress} /><div><span>ARAKU VALLEY</span><b>{telemetry.remaining.toFixed(2)} KM</b><small>CHECKPOINT {telemetry.checkpoint + 1} / 5</small></div></div><div className="ride-progress"><i style={{ width: `${telemetry.progress * 100}%` }} /></div></>}
+      <div className="hud-top"><Brand /><div className="hud-controls"><button onClick={toggleCamera}>{cameraMode === 'first' ? 'CAM: RIDER' : 'CAM: CHASE'}</button><button onClick={() => openPanel('music')}>MUSIC</button>{endless && <button onClick={() => openPanel('friends')}>{roomActive ? `RIDERS ${riderCount + 1}` : 'FRIENDS'}</button>}<button onClick={() => { pause(); setScreen('settings') }}>SETTINGS</button><FullscreenButton /><button onClick={pause}>PAUSE</button></div></div>
+      {!cinematic && <><div className="speed-cluster"><span className="speed-value">{Math.round(telemetry.speed)}</span><div><b>KM/H</b><small>{telemetry.gradient >= 0 ? 'DESCENT' : 'CLIMB'} {Math.abs(telemetry.gradient).toFixed(1)}%</small></div></div><div className="progress-cluster"><RouteIndicator progress={telemetry.progress} endless={endless} /><div><span>{endless ? "ENDLESS RIDE" : "ARAKU VALLEY"}</span><b>{(endless ? telemetry.distance : telemetry.remaining).toFixed(2)} KM</b><small>{endless ? `LAP ${telemetry.lap}` : `CHECKPOINT ${telemetry.checkpoint + 1} / 5`}</small></div></div><div className="ride-progress"><i style={{ width: `${telemetry.progress * 100}%` }} /></div></>}
       <button className="cinematic-toggle" onClick={() => setCinematic((v) => !v)}>{cinematic ? 'SHOW HUD' : 'CINEMATIC'}</button>
     </div>
   )
@@ -180,11 +216,42 @@ function RideModal() {
   const format = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`
   if (status === 'crashed') return <div className="ride-modal"><span>RIDE INTERRUPTED</span><h2>YOU LOST<br />THE LINE</h2><p>{reason}</p><div className="modal-actions"><button className="primary-action compact" onClick={recover}><span>RECOVER</span><small>CHECKPOINT {telemetry.checkpoint + 1}</small></button><button onClick={() => setScreen('menu')}>RETURN TO MENU</button></div></div>
   if (status === 'paused') return <div className="ride-modal"><span>RIDE PAUSED</span><h2>MOUNTAIN<br />WAITS</h2><div className="modal-actions"><button className="primary-action compact" onClick={resume}><span>RESUME</span><small>CONTINUE DESCENT</small></button><button onClick={recover}>RESTART CHECKPOINT</button><button onClick={() => setScreen('menu')}>RETURN TO MENU</button></div></div>
-  if (status === 'complete') return <div className="ride-modal complete"><span>ARAKU VALLEY · COMPLETE</span><h2>EDGE<br />CONQUERED</h2><dl><div><dt>TIME</dt><dd>{format(finishTime)}</dd></div><div><dt>BEST</dt><dd>{format(bestTime)}</dd></div><div><dt>MAX SPEED</dt><dd>{Math.round(telemetry.speed)} KM/H</dd></div><div><dt>CRASHES</dt><dd>{crashes}</dd></div></dl><div className="modal-actions"><button className="primary-action compact" onClick={startRide}><span>RIDE AGAIN</span><small>FREE RIDE</small></button><button onClick={() => setScreen('menu')}>RETURN TO MENU</button></div></div>
+  if (status === 'complete') return <div className="ride-modal complete"><span>ARAKU VALLEY · COMPLETE</span><h2>EDGE<br />CONQUERED</h2><dl><div><dt>TIME</dt><dd>{format(finishTime)}</dd></div><div><dt>BEST</dt><dd>{format(bestTime)}</dd></div><div><dt>MAX SPEED</dt><dd>{Math.round(telemetry.peakSpeed)} KM/H</dd></div><div><dt>CRASHES</dt><dd>{crashes}</dd></div></dl><div className="modal-actions"><button className="primary-action compact" onClick={() => startRide()}><span>RIDE AGAIN</span><small>FREE RIDE</small></button><button onClick={() => setScreen('menu')}>RETURN TO MENU</button></div></div>
   return null
 }
 
 export function Interface() {
   const screen = useGameStore((s) => s.screen)
-  return <div className="interface">{screen === 'menu' && <MenuScreen />}{screen === 'mountains' && <MountainScreen />}{screen === 'garage' && <GarageScreen />}{screen === 'settings' && <SettingsScreen />}{screen === 'howto' && <HowToScreen />}{screen === 'playing' && <><HUD /><TouchControls /><RideModal /><div className="rotate-device"><span>ROTATE TO LANDSCAPE</span><small>GHAT RIDER is designed for a wide view.</small></div></>}</div>
+  const [panel, setPanel] = useState<Panel | null>(() => inviteFromLocation() ? 'friends' : null)
+  const resumeOnClose = useRef(false)
+  const openPanel = (next: Panel) => {
+    const game = useGameStore.getState()
+    game.clearInputs()
+    resumeOnClose.current = game.screen === 'playing' && game.status === 'riding'
+    if (resumeOnClose.current) game.pause()
+    setPanel(next)
+  }
+  const closePanel = () => {
+    setPanel(null)
+    if (resumeOnClose.current) useGameStore.getState().resume()
+    resumeOnClose.current = false
+  }
+  return <div className="interface">
+    <div inert={panel !== null}>
+      {screen === 'menu' && <MenuScreen openPanel={openPanel} />}
+      {screen === 'mountains' && <MountainScreen />}
+      {screen === 'garage' && <GarageScreen />}
+      {screen === 'settings' && <SettingsScreen openPanel={openPanel} />}
+      {screen === 'howto' && <HowToScreen />}
+      {screen === 'playing' && <>
+        <HUD openPanel={openPanel} />
+        <TouchControls />
+        <RideModal />
+        <div className="rotate-device"><span>ROTATE TO LANDSCAPE</span><small>GHAT RIDER is designed for a wide view.</small></div>
+      </>}
+    </div>
+    <RideMusic open={panel === 'music'} onClose={closePanel} />
+    {panel === 'friends' && <FriendRoom onClose={closePanel} />}
+    {panel === 'weather' && <WeatherPanel onClose={closePanel} />}
+  </div>
 }

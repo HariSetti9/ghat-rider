@@ -133,6 +133,106 @@ kbd { min-width: 46px; height: 46px; display: grid; place-items: center; border:
 .ride-modal > span { color: var(--amber-bright); font-family: 'Barlow Condensed'; letter-spacing: .24em; font-size: .71rem; }.ride-modal h2 { font-size: clamp(4rem, 7vw, 7rem); margin: 12px 0 16px; }.ride-modal p { color: rgba(255,255,255,.64); font-size: .83rem; }.modal-actions { display: grid; width: 310px; gap: 1px; background: var(--line); margin-top: 16px; }.modal-actions > button { min-height: 47px; }.ride-modal dl { display: grid; grid-template-columns: repeat(4, 120px); gap: 1px; background: var(--line); width: max-content; }.ride-modal dl div { background: rgba(8,14,11,.8); padding: 12px; }.ride-modal dl dd { font-size: 1.3rem; }
 .rotate-device { display: none; }
 
+.feature-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 25;
+  display: grid;
+  place-items: center;
+  padding: 18px;
+  background: rgba(7, 13, 10, .72);
+  backdrop-filter: blur(7px);
+  pointer-events: auto;
+}
+.feature-overlay[hidden], .music-transport[hidden] { display: none; }
+.feature-panel {
+  width: min(100%, 500px);
+  max-height: 100%;
+  overflow: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  background: #16211b;
+  border: 1px solid #46584a;
+  padding: clamp(17px, 3.5vw, 27px);
+  box-shadow: 0 24px 80px #080d0a88;
+}
+.feature-panel header, .room-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.feature-panel h2 { margin: 0; font: 750 clamp(1.7rem, 4vw, 2.5rem)/1 'Barlow Condensed', sans-serif; }
+.feature-panel p { font-size: .88rem; line-height: 1.55; color: #c4cfc6; margin: 12px 0; }
+.feature-panel button { border: 1px solid #576b58; padding: 9px 13px; min-height: 40px; background: #233529; color: #edf0ea; cursor: pointer; }
+.feature-panel button:hover { border-color: var(--amber); }
+.feature-panel button:disabled { opacity: .42; cursor: default; }
+.feature-panel button.feature-primary { background: var(--amber); border-color: var(--amber); color: #121811; font-weight: 600; }
+.feature-label { display: grid; gap: 6px; margin: 12px 0 9px; color: #e0e6db; font-size: .87rem; }
+.feature-label input { width: 100%; min-width: 0; color: white; background: #101b15; border: 1px solid #45574b; min-height: 42px; padding: 9px; font-size: 1rem; }
+.feature-label input[type='file'] { font-size: .86rem; }
+.feature-panel .feature-message { color: #ffe0a0; }
+.music-transport { display: grid; gap: 9px; border-top: 1px solid #415346; padding-top: 14px; }
+.music-transport b { overflow-wrap: anywhere; }
+.music-transport audio { width: 100%; }
+.music-transport button { justify-self: start; }
+.room-heading { margin: 18px 0 0; }
+.room-heading small { display: block; color: #c4cfc6; }
+.room-heading strong { color: var(--amber-bright); font: 700 2rem/1.2 'Barlow Condensed', sans-serif; letter-spacing: .15em; }
+.room-riders { display: flex; gap: 8px; flex-wrap: wrap; list-style: none; padding: 0; margin: 15px 0; }
+.room-riders li { background: #26382d; padding: 7px 10px; font-size: .84rem; }
+.room-riders i { display: inline-block; width: .6em; height: .6em; margin-right: 6px; border-radius: 50%; }
+.feature-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.menu-tools { display: flex; gap: 7px; }
+.with-stream { padding-right: min(47vw, 480px); }
+.stream-player {
+  position: absolute;
+  z-index: 26;
+  top: 77px;
+  right: 20px;
+  width: clamp(208px, 26vw, 394px);
+  color: #eef3ed;
+  border: 1px solid #51605a;
+  background: #111a15;
+  pointer-events: auto;
+  box-shadow: 0 14px 35px #0007;
+}
+.stream-configuring { top: 50%; right: 4vw; transform: translateY(-50%); }
+.stream-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 4px; padding: 5px 8px; font-size: .73rem; }
+.stream-toolbar a { color: #f0d59a; }
+.stream-toolbar button { border: 1px solid #627265; background: #24342b; padding: 4px 7px; cursor: pointer; }
+.stream-player iframe { display: block; width: 100%; height: max(200px, min(14.7vw, 225px)); border: 0; background: #0e1210; }
+.weather-overlay { background: #0c161183; }
+.feature-panel.weather-panel { width: min(100%, 960px); }
+.weather-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 11px; margin-top: 17px; }
+.feature-panel .weather-choice { padding: 0; border: 1px solid #475c4f; text-align: left; overflow: hidden; }
+.weather-choice[aria-pressed='true'] { outline: 2px solid var(--amber); outline-offset: -2px; }
+.weather-caption { display: grid; gap: 5px; padding: 10px; }
+.weather-caption strong { font: 700 1.24rem/1 'Barlow Condensed', sans-serif; }
+.weather-caption small { font-size: .72rem; line-height: 1.3; color: #c6d1c9; }
+.weather-photos { display: flex; height: clamp(62px, 16vh, 164px); background: #172a23; }
+.weather-photos img { min-width: 0; width: 100%; flex: 1 1 50%; object-fit: cover; }
+.weather-swatch { height: clamp(62px, 16vh, 164px); background: linear-gradient(165deg, #536a73, #293e4b 58%, #1b2a2b); }
+.weather-night .weather-swatch { background: radial-gradient(circle at 68% 30%, #b7c9dc 0 3%, transparent 4%), linear-gradient(160deg, #182b44, #111c2b 65%, #131c1a); }
+
+@media (max-width: 670px) {
+  .weather-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .stream-player { top: 63px; right: 8px; }
+  .stream-configuring { top: auto; right: 8px; bottom: 8px; transform: none; }
+  .with-stream { padding: 10px 10px 243px; }
+}
+@media (orientation: landscape) and (max-height: 530px) {
+  .stream-player:not(.stream-configuring) { right: 8px; top: 50px; width: 206px; }
+  .stream-configuring { top: 50%; bottom: auto; transform: translateY(-50%); }
+  .with-stream { padding: 8px min(48vw, 420px) 8px 8px; }
+}
+
+@media (max-height: 540px) {
+  .menu-screen { overflow: auto; pointer-events: auto; }
+  .menu-screen .hero-copy { position: relative; top: auto; transform: none; padding: 22px 0; }
+  .menu-screen .hero-copy h1 { font-size: clamp(2.8rem, 9vh, 5rem); }
+  .menu-screen .hero-copy p { margin: 13px 0; }
+}
+@media (max-width: 480px) {
+  .hud-controls { flex-wrap: wrap; }
+  .hud-controls button { letter-spacing: .04em; padding-inline: 5px; }
+}
+
 .loading-screen, .fatal-screen { position: fixed; inset: 0; z-index: 30; background: #0e1512; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 11px; }
 .loader-mark { width: 42px; height: 42px; border: 2px solid rgba(255,255,255,.18); border-top-color: var(--amber); transform: rotate(45deg); animation: load-spin 1.1s linear infinite; }
 @keyframes load-spin { to { transform: rotate(405deg); } }

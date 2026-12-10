@@ -1,34 +1,41 @@
-import { useFrame } from '@react-three/fiber'
-import { Sky, Stars } from '@react-three/drei'
-import { Physics, RigidBody } from '@react-three/rapier'
+import { useFrame, useThree } from '@react-three/fiber'
+import { Stars } from '@react-three/drei'
 import { useLayoutEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { useGameStore } from '../store/useGameStore'
-import { ROAD_HALF_WIDTH, roadFrame, terrainHeightAt, trackCurve } from './track'
+import { ROAD_HALF_WIDTH, railZones, roadFrame, roadNear, terrainHeightAt, trackLength } from './track'
+import { grainTexture, MountainSky, Woodland } from './Scenery'
 
 function Terrain() {
   const quality = useGameStore((s) => s.settings.quality)
+  const winter = useGameStore((s) => s.settings.weather === 'snow')
   const geometry = useMemo(() => {
-    const xSegments = quality === 'low' ? 50 : quality === 'medium' ? 72 : 92
-    const zSegments = quality === 'low' ? 115 : quality === 'medium' ? 150 : 190
-    const width = 780
-    const depth = 1780
-    const zCenter = -675
+    const xSegments = 248
+    const zSegments = 322
+    const width = 1950
+    const depth = 2680
+    const zCenter = -900
     const positions: number[] = []
     const colors: number[] = []
+    const uvs: number[] = []
     const indices: number[] = []
     const color = new THREE.Color()
+    const meadow = new THREE.Color('#657844'), woods = new THREE.Color('#314d35')
+    const stone = new THREE.Color(winter ? '#596579' : '#685f54')
+    const snow = new THREE.Color(winter ? '#e7f1fc' : '#d6e6e9')
     for (let zi = 0; zi <= zSegments; zi++) {
       const z = zCenter + depth / 2 - (zi / zSegments) * depth
       for (let xi = 0; xi <= xSegments; xi++) {
         const x = -width / 2 + (xi / xSegments) * width
         const y = terrainHeightAt(x, z)
         positions.push(x, y, z)
-        const rock = THREE.MathUtils.smoothstep(y, 74, 128)
-        color.set('#263b2c').lerp(new THREE.Color('#4f5147'), rock)
-        const variation = Math.sin(x * 0.17 + z * 0.11) * 0.035
-        color.offsetHSL(0, 0, variation)
+        const patch = 0.49 + 0.29 * Math.sin(x * 0.044 + Math.sin(z * 0.049)) * Math.cos(z * 0.033)
+        const scree = THREE.MathUtils.smoothstep(y + patch * 30, 210, 306)
+        const snowline = winter ? 0.88 - 0.26 * patch + 0.25 * scree
+          : THREE.MathUtils.smoothstep(y + patch * 53, 255, 365)
+        color.copy(woods).lerp(meadow, patch).lerp(stone, scree).lerp(snow, snowline)
         colors.push(color.r, color.g, color.b)
+        uvs.push(x / 9, z / 9)
       }
     }
     const row = xSegments + 1
@@ -44,21 +51,23 @@ function Terrain() {
     const geo = new THREE.BufferGeometry()
     geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
     geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
     geo.setIndex(indices)
     geo.computeVertexNormals()
     geo.computeBoundingSphere()
     return geo
-  }, [quality])
+  }, [winter])
+  const surface = useMemo(() => grainTexture(true), [])
 
   return (
     <mesh geometry={geometry} receiveShadow>
-      <meshStandardMaterial vertexColors roughness={0.96} metalness={0.01} />
+      <meshStandardMaterial vertexColors map={surface} bumpMap={quality === 'low' ? null : surface} bumpScale={0.11} roughness={0.98} />
     </mesh>
   )
 }
 
-function buildRibbon(halfWidth: number, lift = 0) {
-  const segments = 440
+function buildRibbon(halfWidth: number, lift = 0, offset = 0) {
+  const segments = 1600
   const positions: number[] = []
   const uvs: number[] = []
   const indices: number[] = []
@@ -66,10 +75,10 @@ function buildRibbon(halfWidth: number, lift = 0) {
     const p = i / segments
     const { point, side } = roadFrame(p)
     positions.push(
-      point.x + side.x * halfWidth, point.y + lift, point.z + side.z * halfWidth,
-      point.x - side.x * halfWidth, point.y + lift, point.z - side.z * halfWidth,
+      point.x + side.x * (offset + halfWidth), point.y + lift, point.z + side.z * (offset + halfWidth),
+      point.x + side.x * (offset - halfWidth), point.y + lift, point.z + side.z * (offset - halfWidth),
     )
-    uvs.push(0, i * 0.11, 1, i * 0.11)
+    uvs.push(0, p * trackLength / 4, halfWidth / 2, p * trackLength / 4)
     if (i < segments) {
       const a = i * 2
       indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2)
@@ -84,109 +93,48 @@ function buildRibbon(halfWidth: number, lift = 0) {
 }
 
 function Road() {
+  const weather = useGameStore((s) => s.settings.weather)
+  const wet = weather === 'rain'
+  const snow = weather === 'snow'
+  const texture = useMemo(() => grainTexture(false), [])
   const asphalt = useMemo(() => buildRibbon(ROAD_HALF_WIDTH, 0.1), [])
   const shoulder = useMemo(() => buildRibbon(ROAD_HALF_WIDTH + 1.15, -0.02), [])
   const lineRef = useRef<THREE.InstancedMesh>(null)
-  const edgeRef = useRef<THREE.InstancedMesh>(null)
+  const edges = useMemo(() => [-1, 1].map((side) => buildRibbon(0.058, 0.128, side * (ROAD_HALF_WIDTH - 0.23))), [])
+  const stripes = Math.round(trackLength / 13.5)
 
   useLayoutEffect(() => {
     const dummy = new THREE.Object3D()
     if (lineRef.current) {
       let index = 0
-      for (let i = 0; i < 105; i++) {
-        const t = (i + 0.5) / 105
+      for (let i = 0; i < stripes; i++) {
+        const t = (i + 0.5) / stripes
         const { point, tangent } = roadFrame(t)
         dummy.position.copy(point).add(new THREE.Vector3(0, 0.16, 0))
-        dummy.rotation.set(0, Math.atan2(tangent.x, tangent.z), 0)
-        dummy.scale.set(0.13, 0.018, i % 2 === 0 ? 2.6 : 1.5)
+        dummy.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), tangent)
+        dummy.scale.set(0.13, 0.012, 3.4)
         dummy.updateMatrix()
         lineRef.current.setMatrixAt(index++, dummy.matrix)
       }
       lineRef.current.instanceMatrix.needsUpdate = true
     }
-    if (edgeRef.current) {
-      let index = 0
-      for (let i = 0; i < 118; i++) {
-        const t = (i + 0.25) / 118
-        const { point, side, tangent } = roadFrame(t)
-        for (const sign of [-1, 1]) {
-          dummy.position.copy(point).addScaledVector(side, sign * (ROAD_HALF_WIDTH - 0.3)).add(new THREE.Vector3(0, 0.17, 0))
-          dummy.rotation.set(0, Math.atan2(tangent.x, tangent.z), 0)
-          dummy.scale.set(0.08, 0.012, 2.2)
-          dummy.updateMatrix()
-          edgeRef.current.setMatrixAt(index++, dummy.matrix)
-        }
-      }
-      edgeRef.current.instanceMatrix.needsUpdate = true
-    }
-  }, [])
+  }, [stripes])
 
   return (
     <group>
       <mesh geometry={shoulder} receiveShadow>
-        <meshStandardMaterial color="#665e4c" roughness={1} />
+        <meshStandardMaterial color={snow ? '#d4e2ee' : '#857354'} map={texture} bumpMap={texture} bumpScale={0.09} roughness={1} />
       </mesh>
       <mesh geometry={asphalt} receiveShadow>
-        <meshStandardMaterial color="#252a29" roughness={0.74} metalness={0.08} />
+        <meshStandardMaterial color={snow ? '#929da5' : wet ? '#424b50' : '#62635f'} map={texture} bumpMap={texture} bumpScale={0.014} roughness={wet ? 0.25 : snow ? 0.54 : 0.88} />
       </mesh>
-      <instancedMesh ref={lineRef} args={[undefined, undefined, 105]} receiveShadow>
+      <instancedMesh ref={lineRef} args={[undefined, undefined, stripes]} receiveShadow>
         <boxGeometry args={[1, 1, 1]} />
         <meshStandardMaterial color="#d4c895" roughness={0.8} />
       </instancedMesh>
-      <instancedMesh ref={edgeRef} args={[undefined, undefined, 236]} receiveShadow>
-        <boxGeometry args={[1, 1, 1]} />
-        <meshStandardMaterial color="#e5e2d4" roughness={0.74} />
-      </instancedMesh>
-    </group>
-  )
-}
-
-function Trees() {
-  const quality = useGameStore((s) => s.settings.quality)
-  const count = quality === 'low' ? 160 : quality === 'medium' ? 280 : quality === 'high' ? 440 : 620
-  const trunks = useRef<THREE.InstancedMesh>(null)
-  const crowns = useRef<THREE.InstancedMesh>(null)
-
-  useLayoutEffect(() => {
-    let seed = 918273
-    const random = () => {
-      seed = (seed * 16807) % 2147483647
-      return (seed - 1) / 2147483646
-    }
-    const dummy = new THREE.Object3D()
-    for (let i = 0; i < count; i++) {
-      const t = random()
-      const { point, side } = roadFrame(t)
-      const sign = random() > 0.5 ? 1 : -1
-      const offset = 18 + random() * 145
-      const x = point.x + side.x * offset * sign + (random() - 0.5) * 34
-      const z = point.z + side.z * offset * sign + (random() - 0.5) * 34
-      const y = terrainHeightAt(x, z)
-      const scale = 0.7 + random() * 1.15
-      dummy.position.set(x, y + 2.1 * scale, z)
-      dummy.rotation.set(0, random() * Math.PI, 0)
-      dummy.scale.set(0.55 * scale, 4.2 * scale, 0.55 * scale)
-      dummy.updateMatrix()
-      trunks.current?.setMatrixAt(i, dummy.matrix)
-      dummy.position.set(x, y + 6.1 * scale, z)
-      dummy.scale.set(3.2 * scale, 6.8 * scale, 3.2 * scale)
-      dummy.updateMatrix()
-      crowns.current?.setMatrixAt(i, dummy.matrix)
-    }
-    if (trunks.current) trunks.current.instanceMatrix.needsUpdate = true
-    if (crowns.current) crowns.current.instanceMatrix.needsUpdate = true
-  }, [count])
-
-  return (
-    <group>
-      <instancedMesh ref={trunks} args={[undefined, undefined, count]} castShadow receiveShadow>
-        <cylinderGeometry args={[0.32, 0.48, 1, 6]} />
-        <meshStandardMaterial color="#3b2c20" roughness={1} />
-      </instancedMesh>
-      <instancedMesh ref={crowns} args={[undefined, undefined, count]} castShadow={quality !== 'low'}>
-        <coneGeometry args={[1, 1, 7]} />
-        <meshStandardMaterial color="#183c28" roughness={0.92} />
-      </instancedMesh>
+      {edges.map((edge, index) => <mesh key={index} geometry={edge} receiveShadow>
+        <meshStandardMaterial color="#d4d1bb" roughness={0.8} />
+      </mesh>)}
     </group>
   )
 }
@@ -194,9 +142,8 @@ function Trees() {
 function Guardrails() {
   const segments = useMemo(() => {
     const list: { p: THREE.Vector3; yaw: number }[] = []
-    const zones: [number, number, number][] = [[0.22, 0.34, 1], [0.47, 0.59, -1], [0.68, 0.79, 1], [0.84, 0.94, -1]]
-    zones.forEach(([start, end, sign]) => {
-      for (let t = start; t < end; t += 0.012) {
+    railZones.forEach(([start, end, sign]) => {
+      for (let t = start; t < end; t += 5 / trackLength) {
         const { point, tangent, side } = roadFrame(t)
         list.push({ p: point.clone().addScaledVector(side, sign * (ROAD_HALF_WIDTH + 0.42)), yaw: Math.atan2(tangent.x, tangent.z) })
       }
@@ -206,45 +153,58 @@ function Guardrails() {
   return (
     <group>
       {segments.map(({ p, yaw }, i) => (
-        <RigidBody key={i} type="fixed" colliders="cuboid" position={[p.x, p.y + 0.72, p.z]} rotation={[0, yaw, 0]}>
+        <group key={i} position={[p.x, p.y + 0.72, p.z]} rotation={[0, yaw, 0]}>
           <mesh castShadow receiveShadow>
-            <boxGeometry args={[0.14, 0.16, 3.3]} />
+            <boxGeometry args={[0.16, 0.24, 5.35]} />
             <meshStandardMaterial color="#9da19c" metalness={0.68} roughness={0.34} />
           </mesh>
-          {i % 3 === 0 && <mesh position={[0, -0.62, 0]} castShadow><boxGeometry args={[0.13, 1.15, 0.13]} /><meshStandardMaterial color="#777b76" metalness={0.55} /></mesh>}
-        </RigidBody>
+          <mesh position={[0, -0.48, 0]} castShadow><boxGeometry args={[0.13, 0.95, 0.13]} /><meshStandardMaterial color="#777b76" metalness={0.55} /></mesh>
+        </group>
       ))}
     </group>
   )
 }
 
-function Waterfall() {
-  const material = useRef<THREE.MeshStandardMaterial>(null)
-  useFrame(({ clock }) => {
-    if (material.current) material.current.opacity = 0.54 + Math.sin(clock.elapsedTime * 3) * 0.08
-  })
-  return (
-    <group position={[-238, 60, -700]} rotation={[0, -0.2, 0]}>
-      <mesh>
-        <planeGeometry args={[13, 58, 1, 14]} />
-        <meshStandardMaterial ref={material} color="#b8d8d3" transparent opacity={0.6} roughness={0.18} metalness={0.05} side={THREE.DoubleSide} />
-      </mesh>
-      <mesh position={[0, -30, 4]} rotation={[-Math.PI / 2, 0, 0]}>
-        <circleGeometry args={[12, 32]} />
-        <meshStandardMaterial color="#527c75" transparent opacity={0.62} />
-      </mesh>
-    </group>
-  )
+function Cascade() {
+  const water = useMemo(() => grainTexture(true), [])
+  const geometry = useMemo(() => {
+    const vertices: number[] = [], indices: number[] = [], uvs: number[] = []
+    const sections = 42
+    for (let i = 0; i <= sections; i++) {
+      const t = i / sections
+      const x = -310 + t * 138
+      const z = -337 + Math.sin(t * 3.6) * 16 - t * 9
+      const reach = 1.3 + t * 1.8
+      for (const side of [-1, 1]) {
+        const bank = z + side * reach
+        vertices.push(x, terrainHeightAt(x, bank) + 0.52, bank)
+        uvs.push((side + 1) / 2, t * 12)
+      }
+      const a = i * 2
+      if (i < sections && roadNear(x, z).distance > 22) indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2)
+    }
+    const mesh = new THREE.BufferGeometry()
+    mesh.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3))
+    mesh.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
+    mesh.setIndex(indices)
+    mesh.computeVertexNormals()
+    return mesh
+  }, [])
+  useFrame(({ clock }) => { water.offset.y = -clock.elapsedTime * 0.66 })
+  return <mesh geometry={geometry} receiveShadow>
+    <meshStandardMaterial map={water} bumpMap={water} bumpScale={0.07} color="#91c2bd" roughness={0.29} metalness={0.12}
+      emissive="#23403d" emissiveIntensity={0.22} side={THREE.DoubleSide} />
+  </mesh>
 }
 
 function TrafficCar() {
   const ref = useRef<THREE.Group>(null)
   useFrame(({ clock }) => {
-    const p = ((clock.elapsedTime * 0.008 + 0.18) % 0.72) + 0.12
+    const p = 0.16 - clock.elapsedTime * 13 / trackLength
     const { point, tangent, side } = roadFrame(p)
     if (!ref.current) return
     ref.current.position.copy(point).addScaledVector(side, -2.25).add(new THREE.Vector3(0, 0.8, 0))
-    ref.current.rotation.set(0, Math.atan2(-tangent.x, -tangent.z), 0)
+    ref.current.rotation.set(0, Math.atan2(tangent.x, tangent.z), 0)
   })
   return (
     <group ref={ref}>
@@ -257,62 +217,92 @@ function TrafficCar() {
   )
 }
 
-function Rain() {
+function Precipitation() {
   const weather = useGameStore((s) => s.settings.weather)
-  const points = useRef<THREE.Points>(null)
+  const snow = weather === 'snow'
+  const rain = weather === 'rain'
+  const group = useRef<THREE.Group>(null)
+  const positions = useMemo(() => Array.from({ length: 980 }, () => [
+    (Math.random() - 0.5) * 54, Math.random() * 26 - 2, (Math.random() - 0.5) * 54,
+  ]), [])
   const geometry = useMemo(() => {
-    const positions = new Float32Array(900 * 3)
-    for (let i = 0; i < 900; i++) {
-      positions[i * 3] = (Math.random() - 0.5) * 120
-      positions[i * 3 + 1] = Math.random() * 65
-      positions[i * 3 + 2] = (Math.random() - 0.5) * 140
-    }
     const geo = new THREE.BufferGeometry()
-    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3))
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(980 * (snow ? 3 : 6)), 3).setUsage(THREE.DynamicDrawUsage))
     return geo
-  }, [])
-  useFrame(({ camera }, delta) => {
-    if (!points.current || weather !== 'rain') return
-    points.current.position.x = camera.position.x
-    points.current.position.z = camera.position.z
-    const attr = points.current.geometry.attributes.position as THREE.BufferAttribute
-    for (let i = 0; i < attr.count; i++) {
-      let y = attr.getY(i) - delta * 35
-      if (y < -5) y = 55
-      attr.setY(i, y)
+  }, [snow])
+  useFrame(({ camera, clock }, delta) => {
+    if (!group.current || (!snow && !rain)) return
+    group.current.position.copy(camera.position)
+    group.current.position.y -= 4
+    const attr = geometry.attributes.position as THREE.BufferAttribute
+    for (let i = 0; i < positions.length; i++) {
+      const drop = positions[i]
+      drop[1] -= Math.min(delta, 0.07) * (snow ? 1.25 + (i % 3) * 0.44 : 24 + (i % 5))
+      if (drop[1] < -3) drop[1] += 27
+      const x = drop[0] + (snow ? Math.sin(clock.elapsedTime * 1.3 + i) * 0.5 : 0)
+      const y = drop[1], z = drop[2]
+      if (snow) attr.setXYZ(i, x, y, z)
+      else {
+        attr.setXYZ(i * 2, x, y, z)
+        attr.setXYZ(i * 2 + 1, x - 0.16, y + 0.78, z)
+      }
     }
     attr.needsUpdate = true
   })
-  if (weather !== 'rain') return null
-  return <points ref={points} geometry={geometry}><pointsMaterial color="#b8cdd2" size={0.12} transparent opacity={0.66} depthWrite={false} /></points>
+  if (!snow && !rain) return null
+  return <group ref={group}>
+    {snow ? <points geometry={geometry} frustumCulled={false}>
+      <pointsMaterial color="#ffffff" size={0.068} opacity={0.82} transparent depthWrite={false} />
+    </points> : <lineSegments geometry={geometry} frustumCulled={false}>
+      <lineBasicMaterial color="#c8d9e1" opacity={0.37} transparent depthWrite={false} />
+    </lineSegments>}
+  </group>
 }
 
 function Atmosphere() {
   const weather = useGameStore((s) => s.settings.weather)
+  const quality = useGameStore((s) => s.settings.quality)
   const night = weather === 'night'
   const sunset = weather === 'sunset'
-  const fogDensity = weather === 'fog' ? 0.012 : weather === 'rain' ? 0.006 : 0.0034
+  const winter = weather === 'snow'
+  const overcast = weather === 'rain' || weather === 'fog'
+  const horizon = night ? '#131f31' : sunset ? '#df9f67' : winter ? '#c7ddf5' : overcast ? '#97aeb5' : '#c9d5c3'
+  const fogDensity = weather === 'fog' ? 0.0098 : weather === 'rain' ? 0.0047 : winter ? 0.00134 : sunset ? 0.00102 : 0.00078
+  const sun = useMemo(() => sunset ? new THREE.Vector3(-0.42, 0.12, -0.9)
+    : winter ? new THREE.Vector3(-0.4, 0.61, -0.60)
+    : new THREE.Vector3(-0.55, 0.35, -0.56), [sunset, winter])
+  const light = useRef<THREE.DirectionalLight>(null)
+  const { camera } = useThree()
+  useFrame(() => {
+    if (!light.current) return
+    const target = light.current.target
+    target.position.set(Math.round(camera.position.x / 8) * 8, Math.round(camera.position.y / 8) * 8 - 4, Math.round(camera.position.z / 8) * 8)
+    target.updateMatrixWorld()
+    light.current.position.copy(target.position).addScaledVector(sun, 105)
+  })
   return (
     <>
-      <color attach="background" args={[night ? '#071116' : sunset ? '#5f615d' : weather === 'rain' ? '#617072' : '#8da8a3']} />
-      <fogExp2 attach="fog" args={[night ? '#071116' : weather === 'fog' ? '#9aa7a2' : weather === 'rain' ? '#677475' : '#819995', fogDensity]} />
-      <ambientLight intensity={night ? 0.16 : 0.72} color={sunset ? '#ffc8a0' : '#d9ece8'} />
+      <color attach="background" args={[horizon]} />
+      <fogExp2 attach="fog" args={[horizon, fogDensity]} />
+      <hemisphereLight args={[sunset ? '#f5c9d6' : '#dcecff', winter ? '#afc7df' : '#827350', night ? 0.28 : 1.1]} />
       <directionalLight
-        castShadow
-        position={sunset ? [-80, 42, 20] : [110, 170, 85]}
-        intensity={night ? 0.22 : weather === 'rain' ? 1.1 : 2.35}
-        color={sunset ? '#ffae72' : '#fff1d0'}
-        shadow-mapSize={[1024, 1024]}
-        shadow-camera-far={350}
-        shadow-camera-left={-120}
-        shadow-camera-right={120}
-        shadow-camera-top={120}
-        shadow-camera-bottom={-120}
+        ref={light}
+        castShadow={quality !== 'low' && !night}
+        intensity={night ? 0.13 : overcast ? 0.48 : sunset ? 2.7 : 2.4}
+        color={sunset ? '#ff9c54' : winter ? '#f8faff' : '#ffe2af'}
+        shadow-mapSize={quality === 'ultra' ? [2048, 2048] : [1024, 1024]}
+        shadow-normalBias={0.04}
+        shadow-camera-far={225}
+        shadow-camera-left={-42}
+        shadow-camera-right={42}
+        shadow-camera-top={42}
+        shadow-camera-bottom={-42}
       />
-      {!night && <Sky distance={450000} sunPosition={sunset ? [-120, 24, 80] : [100, 85, 55]} turbidity={weather === 'rain' ? 15 : 9} rayleigh={weather === 'fog' ? 0.55 : 1.35} mieCoefficient={0.006} mieDirectionalG={0.82} />}
-      {night && <Stars radius={320} depth={70} count={2500} factor={3.5} fade speed={0.25} />}
-      {night && <pointLight position={[0, 104, 50]} intensity={4} distance={80} color="#d8e6ff" />}
-      <Rain />
+      {!night && <MountainSky top={sunset ? '#262958' : winter ? '#2464ab' : overcast ? '#516b7c' : '#3886b8'}
+        horizon={horizon} sun={sun} warmth={sunset ? '#ff7435' : overcast ? '#78868b' : winter ? '#e1efff' : '#ffd08c'}
+        cover={overcast ? 0.13 : winter ? 0.52 : sunset ? 0.34 : 0.46} />}
+      {night && <Stars radius={1800} depth={190} count={2200} factor={3.5} fade speed={0.25} />}
+      <Precipitation />
     </>
   )
 }
@@ -321,14 +311,12 @@ export function World() {
   return (
     <>
       <Atmosphere />
-      <Physics gravity={[0, -9.81, 0]} timeStep={1 / 60}>
         <Terrain />
         <Road />
-        <Trees />
+        <Woodland />
         <Guardrails />
-        <Waterfall />
+        <Cascade />
         <TrafficCar />
-      </Physics>
     </>
   )
 }

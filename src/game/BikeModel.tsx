@@ -1,0 +1,224 @@
+import { useFrame } from '@react-three/fiber'
+import { useMemo, useRef, type RefObject } from 'react'
+import * as THREE from 'three'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import type { TyreId } from '../types'
+
+type XYZ = [number, number, number]
+const axis = new THREE.Vector3(0, 1, 0)
+const forward = new THREE.Vector3(0, 0, -1)
+const v = (point: XYZ) => new THREE.Vector3(...point)
+export const BIKE_SCALE = 0.61
+const WHEEL_RADIUS = 0.61
+
+export interface BikeMotion { speed: number; steer: number; lean: number; pedal: boolean; brake: boolean }
+
+function rod(a: THREE.Vector3, b: THREE.Vector3, radius: number) {
+  const direction = b.clone().sub(a)
+  const geometry = new THREE.CylinderGeometry(radius, radius, direction.length(), 7)
+  geometry.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(axis, direction.normalize()))
+  geometry.translate(...a.clone().lerp(b, 0.5).toArray())
+  return geometry
+}
+
+function pipeBatch(pipes: Array<[XYZ, XYZ, number]>) {
+  const parts = pipes.map(([a, b, radius]) => rod(v(a), v(b), radius))
+  const geometry = mergeGeometries(parts)
+  parts.forEach((part) => part.dispose())
+  return geometry
+}
+
+function Wheel({ spin, tyre, rear = false }: { spin: RefObject<THREE.Group | null>; tyre: TyreId; rear?: boolean }) {
+  const road = tyre === 'road'
+  const thickness = road ? 0.034 : tyre === 'grip' ? 0.060 : 0.048
+  const wheel = useMemo(() => {
+    const tubes: Array<[XYZ, XYZ, number]> = []
+    const tread: THREE.BufferGeometry[] = []
+    const radius = WHEEL_RADIUS - thickness
+    for (let i = 0; i < 32; i++) {
+      const angle = i * Math.PI / 16
+      const cross = angle + (i % 4 < 2 ? 0.83 : -0.83)
+      const flange = i % 2 === 0 ? -0.101 : 0.101
+      tubes.push([[flange, Math.sin(cross) * 0.066, Math.cos(cross) * 0.066],
+        [Math.sign(flange) * 0.017, Math.sin(angle) * (radius - 0.013), Math.cos(angle) * (radius - 0.013)], 0.0042])
+      if (!road) {
+        for (const side of [-1, 1]) {
+          const a = angle + side * 0.022
+          const block = new THREE.BoxGeometry(thickness * 0.48, 0.016, 0.037)
+          block.rotateX(a)
+          block.translate(side * thickness * 0.45, Math.cos(a) * (WHEEL_RADIUS - 0.004), Math.sin(a) * (WHEEL_RADIUS - 0.004))
+          tread.push(block)
+        }
+      }
+    }
+    const treadGeometry = tread.length ? mergeGeometries(tread) : null
+    tread.forEach((block) => block.dispose())
+    return { spokes: pipeBatch(tubes), tread: treadGeometry }
+  }, [road, thickness])
+  return <group ref={spin}>
+    <mesh rotation={[0, Math.PI / 2, 0]} castShadow>
+      <torusGeometry args={[WHEEL_RADIUS - thickness, thickness, 14, 72]} />
+      <meshStandardMaterial color="#232622" roughness={0.91} />
+    </mesh>
+    {wheel.tread && <mesh geometry={wheel.tread}><meshStandardMaterial color="#353832" roughness={0.95} /></mesh>}
+    <mesh rotation={[0, Math.PI / 2, 0]}>
+      <torusGeometry args={[WHEEL_RADIUS - thickness - 0.028, 0.025, 9, 72]} />
+      <meshStandardMaterial color="#7c8588" metalness={0.62} roughness={0.30} />
+    </mesh>
+    <mesh geometry={wheel.spokes}><meshStandardMaterial color="#aeb8b9" metalness={0.65} roughness={0.38} /></mesh>
+    <mesh rotation={[0, 0, Math.PI / 2]}><cylinderGeometry args={[0.059, 0.059, 0.24, 18]} /><meshStandardMaterial color="#6e7576" metalness={0.65} roughness={0.27} /></mesh>
+    <mesh position={[-0.09, 0, 0]} rotation={[0, Math.PI / 2, 0]}>
+      <ringGeometry args={[0.105, 0.15, 24]} />
+      <meshStandardMaterial color="#a3acae" side={THREE.DoubleSide} metalness={0.76} roughness={0.28} />
+    </mesh>
+    {rear && <mesh position={[0.108, 0, 0]} rotation={[0, 0, Math.PI / 2]}>
+      <cylinderGeometry args={[0.115, 0.084, 0.047, 24]} /><meshStandardMaterial color="#858a85" metalness={0.66} roughness={0.38} />
+    </mesh>}
+  </group>
+}
+
+const frameWelds: Array<[XYZ, XYZ, number]> = [
+  [[0, 1.48, -0.77], [0, 1.37, 0.45], 0.060],
+  [[0, 1.48, -0.77], [0, 0.68, 0.13], 0.077],
+  [[0, 0.68, 0.13], [0, 1.37, 0.45], 0.060],
+  [[-0.12, 0.62, 1.02], [-0.10, 0.68, 0.13], 0.034],
+  [[0.12, 0.62, 1.02], [0.10, 0.68, 0.13], 0.034],
+  [[-0.115, 0.62, 1.02], [-0.03, 1.31, 0.43], 0.029],
+  [[0.115, 0.62, 1.02], [0.03, 1.31, 0.43], 0.029],
+]
+
+function joint(mesh: THREE.Object3D | null, a: THREE.Vector3, b: THREE.Vector3) {
+  if (!mesh) return
+  mesh.position.copy(a).lerp(b, 0.5)
+  const direction = b.clone().sub(a)
+  mesh.scale.y = direction.length()
+  mesh.quaternion.setFromUnitVectors(axis, direction.normalize())
+}
+
+function Rider({ crank, motion, color }: { crank: RefObject<number>; motion: RefObject<BikeMotion>; color: string }) {
+  const limbs = useRef<(THREE.Mesh | null)[]>([])
+  const shoes = useRef<(THREE.Mesh | null)[]>([])
+  const torso = useRef<THREE.Group>(null)
+  const hip = useRef(new THREE.Vector3())
+  const knee = useRef(new THREE.Vector3())
+  const foot = useRef(new THREE.Vector3())
+  const shoulder = useRef(new THREE.Vector3())
+  const elbow = useRef(new THREE.Vector3())
+  const hand = useRef(new THREE.Vector3())
+  useFrame(() => {
+    const braced = motion.current.brake ? 0.15 : 0
+    if (torso.current) {
+      torso.current.rotation.x = -braced
+      torso.current.rotation.z = -motion.current.lean * 0.23
+      torso.current.position.z = braced * 0.45
+    }
+    for (let i = 0; i < 2; i++) {
+      const side = i * 2 - 1
+      const phase = crank.current + i * Math.PI
+      hip.current.set(side * 0.15, 1.76, 0.55 + braced)
+      foot.current.set(side * 0.26, 0.70 + Math.cos(phase) * 0.21, 0.13 + Math.sin(phase) * 0.21)
+      knee.current.copy(hip.current).lerp(foot.current, 0.46).addScaledVector(forward, 0.34).x += side * 0.06
+      shoulder.current.set(side * 0.26, 2.37, -0.13 + braced)
+      elbow.current.set(side * 0.39, 1.96, -0.45 + braced)
+      hand.current.set(side * 0.46, 1.72, -0.78 - side * motion.current.steer * 0.12)
+      joint(limbs.current[i * 4], hip.current, knee.current)
+      joint(limbs.current[i * 4 + 1], knee.current, foot.current)
+      joint(limbs.current[i * 4 + 2], shoulder.current, elbow.current)
+      joint(limbs.current[i * 4 + 3], elbow.current, hand.current)
+      shoes.current[i]?.position.copy(foot.current).addScaledVector(forward, 0.07)
+    }
+  })
+  return <group>
+    <group ref={torso}>
+      <mesh position={[0, 2.05, 0.23]} rotation={[-0.68, 0, 0]} castShadow>
+        <capsuleGeometry args={[0.26, 0.62, 6, 14]} /><meshStandardMaterial color={color} roughness={0.72} />
+      </mesh>
+      <mesh position={[0, 1.77, 0.51]} scale={[1.06, 0.69, 0.92]} castShadow>
+        <sphereGeometry args={[0.265, 14, 9]} /><meshStandardMaterial color="#292e2d" roughness={0.83} />
+      </mesh>
+      <mesh position={[0, 2.56, -0.36]} scale={[0.82, 1.0, 0.96]}>
+        <sphereGeometry args={[0.209, 17, 12]} /><meshStandardMaterial color="#a97152" roughness={0.77} />
+      </mesh>
+      <mesh position={[0, 2.68, -0.33]} scale={[0.91, 0.61, 1.16]} castShadow>
+        <sphereGeometry args={[0.24, 20, 13]} /><meshStandardMaterial color="#d9dfd0" roughness={0.39} />
+      </mesh>
+      <mesh position={[0, 2.55, -0.50]} scale={[1, 0.45, 0.36]}>
+        <sphereGeometry args={[0.196, 14, 10]} /><meshStandardMaterial color="#283b42" metalness={0.38} roughness={0.24} />
+      </mesh>
+    </group>
+    {[0, 1].map((side) => <group key={side}>
+      {[0.138, 0.105, 0.096, 0.069].map((size, i) => <mesh key={i} ref={(mesh) => { limbs.current[side * 4 + i] = mesh }} castShadow>
+        <cylinderGeometry args={[size * 0.80, size, 1, 11]} /><meshStandardMaterial color={i < 2 ? '#303634' : i === 2 ? color : '#a97152'} roughness={0.77} />
+      </mesh>)}
+      <mesh ref={(mesh) => { shoes.current[side] = mesh }} scale={[0.92, 0.56, 1.62]} castShadow>
+        <sphereGeometry args={[0.13, 13, 8]} /><meshStandardMaterial color="#252a28" roughness={0.9} />
+      </mesh>
+    </group>)}
+  </group>
+}
+
+export function BikeModel({ color, tyre, motion, cockpit = false, garage = false, headlight = false, jersey = '#934332' }: {
+  color: string; tyre: TyreId; motion: RefObject<BikeMotion>; cockpit?: boolean; garage?: boolean; headlight?: boolean; jersey?: string
+}) {
+  const front = useRef<THREE.Group>(null)
+  const rear = useRef<THREE.Group>(null)
+  const fork = useRef<THREE.Group>(null)
+  const crank = useRef<THREE.Group>(null)
+  const angle = useRef(0)
+  const tubes = useMemo(() => pipeBatch(frameWelds), [])
+  const hardware = useMemo(() => pipeBatch([
+    [[0, 1.31, 0.43], [0, 1.61, 0.56], 0.043],
+    [[0.113, 0.71, 0.12], [0.113, 0.67, 1.02], 0.016],
+    [[0.113, 0.55, 0.12], [0.113, 0.56, 1.02], 0.016],
+  ]), [])
+  const cockpitParts = useMemo(() => pipeBatch([
+    [[-0.13, -0.82, -0.24], [-0.095, -0.14, -0.07], 0.043],
+    [[0.13, -0.82, -0.24], [0.095, -0.14, -0.07], 0.043],
+    [[-0.105, -0.17, -0.07], [0.105, -0.17, -0.07], 0.051],
+    [[0, 0, 0], [0, 0.21, -0.06], 0.043],
+    [[-0.48, 0.22, 0.015], [0, 0.19, -0.06], 0.029],
+    [[0.48, 0.22, 0.015], [0, 0.19, -0.06], 0.029],
+  ]), [])
+  const lampTarget = useMemo(() => new THREE.Object3D(), [])
+  useFrame((_, dt) => {
+    const { speed, steer, brake, pedal } = motion.current
+    const spin = speed * dt / (WHEEL_RADIUS * BIKE_SCALE)
+    if (front.current) front.current.rotation.x -= spin
+    if (rear.current) rear.current.rotation.x -= spin
+    if (fork.current) {
+      fork.current.rotation.y = THREE.MathUtils.damp(fork.current.rotation.y, steer * 0.24, 12, dt)
+      fork.current.position.y = THREE.MathUtils.damp(fork.current.position.y, brake ? 1.439 : 1.48, 12, dt)
+    }
+    if (pedal && speed > 0.1) angle.current -= Math.min(10, 2.8 + speed * 0.33) * dt
+    if (crank.current) crank.current.rotation.x = angle.current
+  })
+  return <group scale={BIKE_SCALE}>
+    <group position={[0, 0.615, 1.02]}><Wheel spin={rear} tyre={tyre} rear /></group>
+    <mesh geometry={tubes} castShadow><meshStandardMaterial color={color} metalness={0.45} roughness={0.27} /></mesh>
+    <mesh geometry={hardware}><meshStandardMaterial color="#4e5656" metalness={0.65} roughness={0.32} /></mesh>
+    <group ref={fork} position={[0, 1.48, -0.77]}>
+      <group position={[0, -0.865, -0.25]}><Wheel spin={front} tyre={tyre} /></group>
+      <mesh geometry={cockpitParts} castShadow><meshStandardMaterial color="#3d4548" metalness={0.62} roughness={0.38} /></mesh>
+      {[-1, 1].map((side) => <group key={side} position={[side * 0.427, 0.218, 0.006]}>
+        <mesh rotation={[0, 0, Math.PI / 2]}><cylinderGeometry args={[0.043, 0.043, 0.145, 12]} /><meshStandardMaterial color="#222725" roughness={0.95} /></mesh>
+        <mesh position={[-side * 0.046, -0.028, -0.059]} rotation={[0, side * 0.3, 0]}><boxGeometry args={[0.15, 0.022, 0.023]} /><meshStandardMaterial color="#5c6867" metalness={0.65} /></mesh>
+        {!garage && <mesh position={[0, 0.037, 0.018]} scale={[0.97, 0.66, 1.38]}><sphereGeometry args={[0.074, 14, 9]} /><meshStandardMaterial color="#313735" roughness={0.9} /></mesh>}
+      </group>)}
+      {headlight && <>
+        <primitive object={lampTarget} position={[0, -0.85, -9]} />
+        <spotLight target={lampTarget} position={[0, 0.14, -0.10]} color="#dff0ff" intensity={55} distance={34} angle={0.41} penumbra={0.6} />
+      </>}
+    </group>
+    <mesh position={[0, 1.65, 0.55]} scale={[1, 0.35, 1.61]} castShadow>
+      <sphereGeometry args={[0.16, 16, 9]} /><meshStandardMaterial color="#262a27" roughness={0.8} />
+    </mesh>
+    <group ref={crank} position={[0, 0.7, 0.13]}>
+      <mesh position={[0.115, 0, 0]} rotation={[0, Math.PI / 2, 0]}><torusGeometry args={[0.147, 0.018, 8, 30]} /><meshStandardMaterial color="#858a83" metalness={0.58} /></mesh>
+      {[-1, 1].map((side) => <group key={side} position={[side * 0.25, -side * 0.21, 0]}>
+        <mesh position={[-side * 0.04, side * 0.10, 0]}><boxGeometry args={[0.045, 0.22, 0.042]} /><meshStandardMaterial color="#717875" metalness={0.42} /></mesh>
+        <mesh><boxGeometry args={[0.19, 0.041, 0.125]} /><meshStandardMaterial color="#2a2e2b" roughness={0.91} /></mesh>
+      </group>)}
+    </group>
+    {!cockpit && !garage && <Rider crank={angle} motion={motion} color={jersey} />}
+  </group>
+}

@@ -1,12 +1,14 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import type { BikeId, CameraMode, GameStatus, Screen, Settings, Telemetry, TyreId } from '../types'
+import { ROUTE_KM } from '../game/track'
 
 type InputName = 'accelerate' | 'brake' | 'left' | 'right'
 
 interface GameState {
   screen: Screen
   status: GameStatus
+  endless: boolean
   cameraMode: CameraMode
   selectedBike: BikeId
   bikeColor: string
@@ -21,7 +23,7 @@ interface GameState {
   recoveryNonce: number
   settings: Settings
   setScreen: (screen: Screen) => void
-  startRide: () => void
+  startRide: (mode?: 'free' | 'endless') => void
   pause: () => void
   resume: () => void
   crash: (reason: string) => void
@@ -41,11 +43,13 @@ interface GameState {
 const defaultTelemetry: Telemetry = {
   speed: 0,
   distance: 0,
-  remaining: 4.8,
+  remaining: ROUTE_KM,
   progress: 0,
   gradient: 2.4,
   checkpoint: 0,
   lean: 0,
+  lap: 1,
+  peakSpeed: 0,
 }
 
 const defaultSettings: Settings = {
@@ -65,6 +69,7 @@ export const useGameStore = create<GameState>()(
     (set, get) => ({
       screen: 'menu',
       status: 'idle',
+      endless: false,
       cameraMode: 'first',
       selectedBike: 'trail',
       bikeColor: '#d7a447',
@@ -78,13 +83,15 @@ export const useGameStore = create<GameState>()(
       bestTime: 0,
       recoveryNonce: 0,
       settings: defaultSettings,
-      setScreen: (screen) => set({ screen }),
-      startRide: () => set({
+      setScreen: (screen) => set({ screen, ...(screen === 'menu' ? { status: 'idle' as const } : {}) }),
+      startRide: (mode = 'free') => set({
         screen: 'playing', status: 'riding', telemetry: defaultTelemetry,
+        endless: mode === 'endless',
+        input: { accelerate: false, brake: false, left: false, right: false },
         crashCount: 0, crashReason: '', runStartedAt: performance.now(), finishTime: 0,
         recoveryNonce: get().recoveryNonce + 1,
       }),
-      pause: () => get().status === 'riding' && set({ status: 'paused' }),
+      pause: () => get().status === 'riding' && set({ status: 'paused', input: { accelerate: false, brake: false, left: false, right: false } }),
       resume: () => get().status === 'paused' && set({ status: 'riding' }),
       crash: (crashReason) => get().status === 'riding' && set((state) => ({
         status: 'crashed', crashReason, crashCount: state.crashCount + 1,
@@ -110,6 +117,8 @@ export const useGameStore = create<GameState>()(
     }),
     {
       name: 'ghat-rider-v1',
+      version: 1,
+      migrate: (stored) => ({ ...(stored as Record<string, unknown>), bestTime: 0 }),
       partialize: (state) => ({
         selectedBike: state.selectedBike,
         bikeColor: state.bikeColor,

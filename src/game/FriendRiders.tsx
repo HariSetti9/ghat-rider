@@ -1,0 +1,40 @@
+import { useFrame } from '@react-three/fiber'
+import { useMemo, useRef } from 'react'
+import * as THREE from 'three'
+import { useGameStore } from '../store/useGameStore'
+import { BikeModel, type BikeMotion } from './BikeModel'
+import { angleDelta, groundHeight } from './dynamics'
+import { remoteRiders, useFriends } from './friends'
+import { roadFrame, yawOf } from './track'
+
+function Friend({ id, color }: { id: string; color: string }) {
+  const group = useRef<THREE.Group>(null)
+  const memo = useMemo(() => new THREE.Vector3(), [])
+  const motion = useRef<BikeMotion>({ speed: 0, steer: 0, lean: 0, pedal: false, brake: false })
+  useFrame((_, dt) => {
+    if (!group.current) return
+    const pose = remoteRiders.get(id)?.pose
+    if (!pose) {
+      group.current.visible = false
+      return
+    }
+    const frame = roadFrame(pose.progress)
+    memo.copy(frame.point).addScaledVector(frame.side, pose.offset)
+    memo.y = groundHeight(pose.progress, pose.offset)
+    const blend = !group.current.visible || group.current.position.distanceToSquared(memo) > 160 ? 1 : 1 - Math.exp(-12 * dt)
+    group.current.position.lerp(memo, blend)
+    const rotation = group.current.rotation
+    const yaw = yawOf(frame.tangent) + pose.heading
+    rotation.set(Math.asin(frame.tangent.y), rotation.y + angleDelta(yaw, rotation.y) * blend,
+      THREE.MathUtils.lerp(rotation.z, pose.fall || pose.lean, blend), 'YXZ')
+    group.current.visible = true
+    motion.current = pose
+  })
+  return <group ref={group} visible={false}><BikeModel color={color} jersey={color} tyre="all-terrain" motion={motion} /></group>
+}
+
+export function FriendRiders() {
+  const riders = useFriends((state) => state.riders)
+  const visible = useGameStore((state) => state.screen === 'playing' && state.endless)
+  return visible ? riders.map((rider) => <Friend key={rider.id} id={rider.id} color={rider.color} />) : null
+}
