@@ -65,8 +65,8 @@ function BikeModel() {
         <Tube from={[-0.06, 1.56, -0.78]} to={[-0.03, 0.66, -1.05]} radius={0.04} color="#aab0ad" />
         <Tube from={[0.06, 1.56, -0.78]} to={[0.03, 0.66, -1.05]} radius={0.04} color="#aab0ad" />
         <Tube from={[-0.42, 1.62, -0.79]} to={[0.42, 1.62, -0.79]} radius={0.035} color="#171a18" />
-        <mesh position={[-0.34, 1.65, -0.79]} castShadow><sphereGeometry args={[0.095, 12, 8]} /><meshStandardMaterial color="#1d2722" roughness={0.9} /></mesh>
-        <mesh position={[0.34, 1.65, -0.79]} castShadow><sphereGeometry args={[0.095, 12, 8]} /><meshStandardMaterial color="#1d2722" roughness={0.9} /></mesh>
+        <mesh position={[-0.34, 1.65, -0.79]} castShadow><sphereGeometry args={[0.052, 12, 8]} /><meshStandardMaterial color="#1d2722" roughness={0.9} /></mesh>
+        <mesh position={[0.34, 1.65, -0.79]} castShadow><sphereGeometry args={[0.052, 12, 8]} /><meshStandardMaterial color="#1d2722" roughness={0.9} /></mesh>
       </group>
       <mesh position={[0, 1.53, 0.79]} castShadow><boxGeometry args={[0.32, 0.1, 0.52]} /><meshStandardMaterial color="#171917" roughness={0.8} /></mesh>
       <group ref={pedals} position={[0, 0.72, 0.02]}>
@@ -201,7 +201,7 @@ export function BicycleController() {
       const shake = settings.motionEffects ? settings.cameraShake * Math.min(1, speed.current / 18) : 0
       const jitter = Math.sin(state.clock.elapsedTime * 34) * 0.012 * shake
       if (cameraMode === 'first') {
-        cameraPosition.copy(ridePosition).add(new THREE.Vector3(0, 1.94 + jitter, 0)).addScaledVector(tangent, 0.38)
+        cameraPosition.copy(ridePosition).add(new THREE.Vector3(0, 2.05 + jitter, 0)).addScaledVector(tangent, -0.2)
         lookTarget.copy(ridePosition).addScaledVector(tangent, 17).add(new THREE.Vector3(0, 0.72, 0)).addScaledVector(side, -lean.current * 0.5)
       } else {
         cameraPosition.copy(ridePosition).addScaledVector(tangent, -8.3).add(new THREE.Vector3(0, 4.1 + jitter, 0)).addScaledVector(side, -lean.current * 1.2)
@@ -219,3 +219,4 @@ export function BicycleController() {
 
   return <group ref={group}><BikeModel /></group>
 }
+
