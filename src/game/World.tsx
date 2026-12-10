@@ -8,37 +8,80 @@ import { grainTexture, MountainSky, Woodland } from './Scenery'
 import { Waterfalls } from './Waterfalls'
 import { Aurora } from './Aurora'
 
+function mountainSurface(texture: THREE.Texture, winter: boolean, detailed: boolean) {
+  const material = new THREE.MeshStandardMaterial({
+    roughness: 0.94, bumpMap: detailed ? texture : null, bumpScale: 0.12,
+  })
+  material.customProgramCacheKey = () => 'mountain-surface'
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.mountainSnow = { value: Number(winter) }
+    shader.uniforms.mountainDark = { value: new THREE.Color('#183726') }
+    shader.uniforms.mountainLeaves = { value: new THREE.Color('#547436') }
+    shader.uniforms.mountainLedge = { value: new THREE.Color('#5e6665') }
+    shader.uniforms.mountainSnowColor = { value: new THREE.Color('#dbeaf4') }
+    shader.vertexShader = 'varying vec4 mountainPoint;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
+      #include <begin_vertex>
+      mountainPoint = vec4(position, normal.y);
+    `)
+    shader.fragmentShader = `
+      varying vec4 mountainPoint;
+      uniform float mountainSnow;
+      uniform vec3 mountainDark, mountainLeaves, mountainLedge, mountainSnowColor;
+      float terrainHash(vec2 p) {
+        vec3 v = fract(vec3(p.xyx) * .1031);
+        v += dot(v, v.yzx + 33.33);
+        return fract((v.x + v.y) * v.z);
+      }
+      float terrainNoise(vec2 p) {
+        vec2 i = floor(p), f = fract(p);
+        f = f*f*(3.-2.*f);
+        return mix(mix(terrainHash(i), terrainHash(i+vec2(1,0)), f.x),
+          mix(terrainHash(i+vec2(0,1)), terrainHash(i+1.), f.x), f.y);
+      }
+    ` + shader.fragmentShader.replace('#include <map_fragment>', `
+      #include <map_fragment>
+      vec3 p = mountainPoint.xyz;
+      float up = clamp(mountainPoint.w, 0., 1.);
+      float patches = terrainNoise(p.xz * .018) * .69 + terrainNoise(p.xz * .071) * .31;
+      float grain = terrainNoise(p.xz * .73 + vec2(p.y * .25, 0.));
+      float canopy = terrainNoise(p.xz * .39 + patches * 1.9);
+      float upland = smoothstep(205., 405., p.y + 57. * (patches - .5));
+      float exposed = max(smoothstep(.53, .82, 1. - up + (patches - .5) * .29), upland * .9);
+      float beds = terrainNoise(vec2(p.x * .028 + p.z * .013, p.y * .34 + p.z * .035));
+      float fissures = smoothstep(.67, .91, terrainNoise(vec2(p.x * .17 - p.z * .038, p.y * .039 + p.z * .064)));
+      vec3 valley = mix(mountainDark, mountainLeaves, smoothstep(.18, .80, patches * .75 + canopy * .25));
+      valley *= .67 + canopy * .59 + grain * .25;
+      vec3 rock = mountainLedge * (.64 + beds * .53 + grain * .19 - fissures * .27);
+      rock = mix(rock, rock * vec3(1.12, .91, .69), smoothstep(.40, .78, patches) * .48);
+      float sheltered = smoothstep(.38, .82, up + (patches - .49) * .64);
+      float snowLine = mix(435., 78., mountainSnow);
+      float snow = smoothstep(snowLine - 32., snowLine + 44., p.y + (patches - .5) * 115.) * sheltered;
+      diffuseColor.rgb *= mix(mix(valley, rock, exposed), mountainSnowColor * (.83 + grain * .27), snow);
+    `)
+  }
+  return material
+}
+
 function Terrain() {
   const quality = useGameStore((s) => s.settings.quality)
   const winter = useGameStore((s) => s.settings.weather === 'snow')
   const geometry = useMemo(() => {
-    const xSegments = 248
-    const zSegments = 322
-    const width = 1950
-    const depth = 2680
-    const zCenter = -900
+    const xSegments = quality === 'low' ? 192 : quality === 'medium' ? 242 : 324
+    const zSegments = quality === 'low' ? 244 : quality === 'medium' ? 314 : 414
+    const width = 2260
+    const depth = 2820
+    const zCenter = -930
     const positions: number[] = []
-    const colors: number[] = []
     const uvs: number[] = []
     const indices: number[] = []
-    const color = new THREE.Color()
-    const meadow = new THREE.Color('#728541'), woods = new THREE.Color('#183b2b')
-    const stone = new THREE.Color(winter ? '#546579' : '#53564b')
-    const snow = new THREE.Color(winter ? '#e7f1fc' : '#d6e6e9')
     for (let zi = 0; zi <= zSegments; zi++) {
       const z = zCenter + depth / 2 - (zi / zSegments) * depth
       for (let xi = 0; xi <= xSegments; xi++) {
-        const x = -width / 2 + (xi / xSegments) * width
+        const u = xi / xSegments * 2 - 1
+        const x = Math.sign(u) * Math.abs(u) ** 1.24 * (width / 2) + 95
         const y = terrainHeightAt(x, z)
         positions.push(x, y, z)
-        const patch = 0.42 + 0.27 * Math.sin(x * 0.044 + Math.sin(z * 0.049)) * Math.cos(z * 0.033)
-          + 0.10 * Math.sin(z * 0.081 + x * 0.059)
-        const scree = THREE.MathUtils.smoothstep(y + patch * 30, 210, 306)
-        const snowline = winter ? 0.88 - 0.26 * patch + 0.25 * scree
-          : THREE.MathUtils.smoothstep(y + patch * 53, 255, 365)
-        color.copy(woods).lerp(meadow, patch).lerp(stone, scree).lerp(snow, snowline)
-        colors.push(color.r, color.g, color.b)
-        uvs.push(x / 9, z / 9)
+        uvs.push(x / 12, z / 12)
       }
     }
     const row = xSegments + 1
@@ -53,20 +96,16 @@ function Terrain() {
     }
     const geo = new THREE.BufferGeometry()
     geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
-    geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
     geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
     geo.setIndex(indices)
     geo.computeVertexNormals()
     geo.computeBoundingSphere()
     return geo
-  }, [winter])
+  }, [quality])
   const surface = useMemo(() => grainTexture(true), [])
+  const material = useMemo(() => mountainSurface(surface, winter, quality !== 'low'), [surface, winter, quality])
 
-  return (
-    <mesh geometry={geometry} receiveShadow>
-      <meshStandardMaterial vertexColors map={surface} bumpMap={quality === 'low' ? null : surface} bumpScale={0.11} roughness={0.98} />
-    </mesh>
-  )
+  return <mesh geometry={geometry} material={material} receiveShadow />
 }
 
 function buildRibbon(halfWidth: number, lift = 0, offset = 0) {
@@ -115,14 +154,17 @@ function roadWear(material: THREE.MeshStandardMaterial) {
     ` + shader.fragmentShader
     shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `
       #include <map_fragment>
-      float across = roadUv.x / 2.9;
+      float across = roadUv.x / ${ROAD_HALF_WIDTH / 2};
       float grooves = sin(across * 25.13 + 1.1);
-      float tracks = pow(max(0., grooves), 5.) * .13;
-      float repair = smoothstep(.56, .74, roadNoise(roadUv * vec2(6.2, .62)));
-      float dust = smoothstep(.31, .50, abs(across - .5)) * .18;
+      float tracks = pow(max(0., grooves), 7.) * .19;
+      float repair = smoothstep(.58, .73, roadNoise(roadUv * vec2(2.9, .83)));
+      float dust = smoothstep(.35, .50, abs(across - .5)) * .43;
       float fracture = abs(sin(roadUv.y * .69 + across * 4.9 + roadNoise(roadUv * vec2(15., 1.2)) * 1.5));
       float crack = (1.0 - smoothstep(.01, .075, fracture)) * smoothstep(.55,.79, roadNoise(roadUv * vec2(12., .16)));
-      diffuseColor.rgb *= (1.03 - repair * .14 - tracks - crack * .27 + dust);
+      float aggregate = roadNoise(roadUv * vec2(96., 70.));
+      float chips = smoothstep(.72, .91, aggregate) * (1. - smoothstep(18., 110., vViewPosition.z));
+      diffuseColor.rgb *= (1.04 - repair * .19 - tracks - crack * .31 + aggregate * .10 + chips * .21);
+      diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.33, 1.07, .70), dust);
     `)
     shader.fragmentShader = shader.fragmentShader.replace('#include <roughnessmap_fragment>', `
       #include <roughnessmap_fragment>
@@ -308,8 +350,8 @@ function Atmosphere() {
   const sunset = weather === 'sunset'
   const winter = weather === 'snow'
   const overcast = weather === 'rain' || weather === 'fog'
-  const horizon = aurora ? '#21444e' : night ? '#131f31' : sunset ? '#df9f67' : winter ? '#c7ddf5' : overcast ? '#97aeb5' : '#a9c4b0'
-  const fogDensity = weather === 'fog' ? 0.0098 : weather === 'rain' ? 0.0047 : winter ? 0.00134 : sunset ? 0.00102 : 0.00078
+  const horizon = aurora ? '#1b3b4e' : night ? '#131f31' : sunset ? '#dda17c' : winter ? '#c7ddf5' : overcast ? '#849da9' : '#a2c0d1'
+  const fogDensity = weather === 'fog' ? 0.0098 : weather === 'rain' ? 0.00245 : winter ? 0.00122 : sunset ? 0.00089 : 0.00064
   const sun = useMemo(() => sunset ? new THREE.Vector3(-0.42, 0.12, -0.9)
     : winter ? new THREE.Vector3(-0.4, 0.61, -0.60)
     : new THREE.Vector3(-0.55, 0.35, -0.56), [sunset, winter])

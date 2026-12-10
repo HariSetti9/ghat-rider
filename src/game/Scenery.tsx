@@ -1,7 +1,7 @@
 import { useFrame, useThree } from '@react-three/fiber'
 import { useLayoutEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
-import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { useGameStore } from '../store/useGameStore'
 import { roadFrame, roadNear, terrainHeightAt } from './track'
 
@@ -34,84 +34,154 @@ export function grainTexture(ground: boolean) {
 function makeCrown(pine: boolean) {
   const random = randomSequence(pine ? 17 : 39)
   const pieces: THREE.BufferGeometry[] = []
-  const color = new THREE.Color()
-  for (let i = 0; i < (pine ? 9 : 7); i++) {
-    const angle = i * 2.4
-    const radius = pine ? 1 - i * 0.082 : 0.6 + random() * 0.4
-    const size = pine ? radius : 0.88
-    const piece = new THREE.IcosahedronGeometry(1, 2)
-    const pos = piece.attributes.position
-    const colors: number[] = []
-    for (let j = 0; j < pos.count; j++) {
-      const x = pos.getX(j), y = pos.getY(j), z = pos.getZ(j)
-      const variation = 0.9 + Math.sin(x * 13 + y * 17 + z * 19 + i * 5) * 0.15
-      pos.setXYZ(j, x * variation, y * variation, z * variation)
-      color.setScalar(0.64 + (y + 1) * 0.15 + variation * 0.12)
-      colors.push(color.r, color.g, color.b)
+  const foliage: THREE.PlaneGeometry[] = []
+  const up = new THREE.Vector3(0, 1, 0)
+  const add = (geometry: THREE.BufferGeometry, bark: boolean, shade: number) => {
+    const piece = geometry.index ? geometry.toNonIndexed() : geometry
+    if (piece !== geometry) geometry.dispose()
+    piece.deleteAttribute('uv')
+    const normal = piece.attributes.normal
+    const colors = new Float32Array(normal.count * 3)
+    for (let i = 0; i < normal.count; i++) {
+      const light = shade * (0.76 + Math.max(-0.25, normal.getY(i)) * 0.26)
+      colors.set(bark ? [light * 0.51, light * 0.22, light * 0.13] : [light, light * 1.07, light * 0.95], i * 3)
     }
-    piece.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
-    piece.scale(size, pine ? 0.73 : 0.72, size * 0.9)
-    const spread = pine ? radius * 0.27 : radius * 0.9
-    piece.translate(Math.cos(angle) * spread, pine ? 2.1 + i * 0.44 : 2.5 + random() * 1.15, Math.sin(angle) * spread)
+    piece.setAttribute('color', new THREE.BufferAttribute(colors, 3))
     pieces.push(piece)
   }
-  const merged = mergeGeometries(pieces)
+  const branch = (root: THREE.Vector3, tip: THREE.Vector3, radius: number) => {
+    const direction = tip.clone().sub(root)
+    const bark = new THREE.CylinderGeometry(radius * 0.23, radius, direction.length(), 5, 1, true)
+    bark.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up, direction.normalize()))
+    bark.translate(...root.clone().lerp(tip, 0.5).toArray())
+    add(bark, true, 0.89)
+  }
+  const branches = pine ? 23 : 13
+  branch(new THREE.Vector3(0, 1.28, 0), new THREE.Vector3(0.055, pine ? 6.35 : 4.55, 0.06), 0.105)
+  for (let i = 0; i < branches; i++) {
+    const t = i / (branches - 1)
+    const angle = i * 2.399 + (random() - 0.5) * 0.52
+    const dir = new THREE.Vector3(Math.cos(angle), 0, Math.sin(angle))
+    const length = (pine ? 1.45 * (1 - t) ** 0.84 + 0.10 : 0.58 + 0.82 * Math.sin(t * Math.PI)) * (0.68 + random() * 0.39)
+    const root = new THREE.Vector3(0, (pine ? 1.62 : 1.41) + t * (pine ? 4.68 : 2.50), 0)
+    const tip = root.clone().addScaledVector(dir, length)
+    tip.y += pine ? (random() - 0.58) * 0.56 : 0.76 + random() * 0.37
+    if (!pine || i % 2 === 0) branch(root, tip, 0.044 * (1 - t * 0.58))
+    for (let twig = -1; twig <= 1; twig++) {
+      const spread = root.clone().lerp(tip, twig ? 0.61 + random() * 0.18 : 0.94)
+      spread.addScaledVector(new THREE.Vector3(-dir.z, 0, dir.x), twig * length * 0.19)
+      const width = pine ? 0.14 + length * 0.19 : 0.36 + random() * 0.20
+      for (let crossing = 0; crossing < (pine ? 2 : 3); crossing++) {
+        const sheet = new THREE.PlaneGeometry(pine ? width * 3.3 + length * 0.45 : width * 3.8, pine ? width * 2.5 : width * 3.6)
+        sheet.rotateZ((random() - 0.5) * 0.8)
+        sheet.rotateX(pine ? (crossing ? 0.64 : 0.16) : crossing * 0.38)
+        sheet.rotateY(-angle + crossing * 1.38 - twig * 0.32)
+        sheet.translate(spread.x, spread.y + width * 0.18, spread.z)
+        foliage.push(sheet)
+      }
+    }
+  }
+  const wood = mergeGeometries(pieces)
+  const leaves = mergeGeometries(foliage)
   for (const piece of pieces) piece.dispose()
-  merged.deleteAttribute('normal')
-  merged.deleteAttribute('uv')
-  const result = mergeVertices(merged)
-  merged.dispose()
-  result.computeVertexNormals()
-  return result
+  for (const piece of foliage) piece.dispose()
+  return { wood, leaves }
+}
+
+function leafTexture(pine: boolean) {
+  const size = 256
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = size
+  const ctx = canvas.getContext('2d')!
+  const random = randomSequence(pine ? 216 : 923)
+  ctx.lineCap = 'round'
+  for (let branch = 0; branch < 9; branch++) {
+    const side = branch % 2 === 0 ? -1 : 1
+    const base = 224 - branch * 14
+    const endX = 128 + side * (58 + random() * 38) * (1 - branch * 0.055)
+    const endY = base - 61 - random() * 32
+    ctx.strokeStyle = '#765d45'
+    ctx.lineWidth = 2.0
+    ctx.beginPath()
+    ctx.moveTo(128, base)
+    ctx.quadraticCurveTo((endX + 128) * 0.5, base - 51, endX, endY)
+    ctx.stroke()
+    for (let i = 0; i < (pine ? 80 : 43); i++) {
+      const t = random()
+      const spread = Math.sin(t * Math.PI) * (pine ? 34 : 49) + 7
+      const x = 128 + (endX - 128) * t + (random() - 0.5) * 12
+      const y = base + (endY - base) * t - 21 * Math.sin(t * Math.PI) + (random() - 0.5) * spread
+      const angle = (random() - 0.5) * 2.0 - side * 0.46
+      const light = 108 + Math.floor(random() * 139)
+      ctx.fillStyle = `rgb(${light - 7},${light},${light - 13})`
+      ctx.beginPath()
+      ctx.ellipse(x, y, pine ? 0.9 + random() * 2.2 : 3.8 + random() * 4.4, pine ? 4.5 + random() * 10 : 3.3 + random() * 4.7, angle, 0, Math.PI * 2)
+      ctx.fill()
+    }
+  }
+  const texture = new THREE.CanvasTexture(canvas)
+  texture.colorSpace = THREE.SRGBColorSpace
+  texture.anisotropy = 4
+  return texture
 }
 
 export function Woodland() {
   const quality = useGameStore((s) => s.settings.quality)
   const winter = useGameStore((s) => s.settings.weather === 'snow')
-  const count = { low: 420, medium: 720, high: 1050, ultra: 1400 }[quality]
+  const count = { low: 450, medium: 880, high: 1650, ultra: 2300 }[quality]
   const trunks = useRef<THREE.InstancedMesh>(null)
   const pine = useRef<THREE.InstancedMesh>(null)
   const broadleaf = useRef<THREE.InstancedMesh>(null)
+  const pineWood = useRef<THREE.InstancedMesh>(null)
+  const leafWood = useRef<THREE.InstancedMesh>(null)
   const rock = useRef<THREE.InstancedMesh>(null)
   const grass = useRef<THREE.InstancedMesh>(null)
   const pineGeometry = useMemo(() => makeCrown(true), [])
   const broadleafGeometry = useMemo(() => makeCrown(false), [])
+  const pineLeaves = useMemo(() => leafTexture(true), [])
+  const broadLeaves = useMemo(() => leafTexture(false), [])
 
   useLayoutEffect(() => {
-    const meshes = [trunks.current, pine.current, broadleaf.current, rock.current, grass.current]
-    const [trunkMesh, pineMesh, leafMesh, rockMesh, grassMesh] = meshes
-    if (!trunkMesh || !pineMesh || !leafMesh || !rockMesh || !grassMesh) return
+    const meshes = [trunks.current, pine.current, broadleaf.current, rock.current, grass.current, pineWood.current, leafWood.current]
+    const [trunkMesh, pineMesh, leafMesh, rockMesh, grassMesh, pineBranches, leafBranches] = meshes
+    if (!trunkMesh || !pineMesh || !leafMesh || !rockMesh || !grassMesh || !pineBranches || !leafBranches) return
     const random = randomSequence(14731)
     const dummy = new THREE.Object3D()
     const tint = new THREE.Color()
+    const frost = new THREE.Color('#c6d5d0')
     let pineCount = 0, leafCount = 0, treeCount = 0
     for (let i = 0; i < count; i++) {
       const { point, side, tangent } = roadFrame(random() ** 1.45)
-      const offset = (10 + random() ** 1.7 * 215) * (random() < 0.48 ? -1 : 1)
+      const offset = (8.5 + random() ** 1.43 * 295) * (random() < 0.48 ? -1 : 1)
       point.addScaledVector(side, offset).addScaledVector(tangent, (random() - 0.5) * 16)
       const ground = roadNear(point.x, point.z)
       if (ground.distance < 9) continue
       const y = terrainHeightAt(point.x, point.z)
-      const isPine = y > 165 || random() > 0.48
-      const scale = 0.65 + random() ** 1.6 * 1.65
+      if (y > 390 || (ground.distance > 26 && Math.abs(terrainHeightAt(point.x + 3.8, point.z + 2.2) - y) > 5.6)) continue
+      const isPine = y > 160 || random() > 0.55
+      const scale = 0.72 + random() ** 1.72 * 2.24
       dummy.rotation.set((random() - 0.5) * 0.12, random() * Math.PI * 2, (random() - 0.5) * 0.12)
-      dummy.position.set(point.x, y + 1.4 * scale - 0.22, point.z)
-      dummy.scale.set(scale * 0.13, scale * (isPine ? 3.6 : 3.0), scale * 0.13)
+      dummy.position.set(point.x, y + 0.92 * scale - 0.27, point.z)
+      dummy.scale.set(scale * 0.19, scale * 2.5, scale * 0.19)
       dummy.updateMatrix()
       trunkMesh.setMatrixAt(treeCount++, dummy.matrix)
       dummy.position.y = y - 0.25
-      dummy.scale.set(scale * (isPine ? 1.45 : 1.85), scale * 1.24, scale * 1.55)
+      dummy.scale.set(scale * (isPine ? 1.00 : 1.49), scale * (isPine ? 1.38 : 1.18), scale * (isPine ? 1.03 : 1.46))
       dummy.updateMatrix()
       const mesh = isPine ? pineMesh : leafMesh
+      const wood = isPine ? pineBranches : leafBranches
       const index = isPine ? pineCount++ : leafCount++
       mesh.setMatrixAt(index, dummy.matrix)
-      tint.setHSL(0.215 + random() * 0.095, 0.26 + random() * 0.19, 0.23 + random() * 0.12)
-      if (winter) tint.lerp(new THREE.Color('#b2ccdc'), 0.46)
+      wood.setMatrixAt(index, dummy.matrix)
+      tint.setHSL((isPine ? 0.266 : 0.194) + random() * 0.065, 0.30 + random() * 0.19, 0.30 + random() * 0.19)
+      if (winter) tint.lerp(frost, 0.35)
       mesh.setColorAt(index, tint)
     }
     trunkMesh.count = treeCount
     pineMesh.count = pineCount
     leafMesh.count = leafCount
+    pineBranches.count = pineCount
+    leafBranches.count = leafCount
     for (let i = 0; i < count; i++) {
       const { point, side } = roadFrame(random())
       point.addScaledVector(side, (7.25 + random() ** 2 * 31) * (random() > 0.5 ? 1 : -1))
@@ -145,11 +215,17 @@ export function Woodland() {
     <instancedMesh key={`trunks-${count}`} ref={trunks} args={[undefined, undefined, count]} castShadow>
       <cylinderGeometry args={[0.35, 0.85, 1, 7]} /><meshStandardMaterial color="#615040" roughness={1} />
     </instancedMesh>
-    <instancedMesh key={`pines-${count}`} ref={pine} args={[pineGeometry, undefined, count]} castShadow={quality !== 'low'} receiveShadow>
-      <meshStandardMaterial vertexColors roughness={0.95} />
+    <instancedMesh key={`pine-bark-${count}`} ref={pineWood} args={[pineGeometry.wood, undefined, count]} receiveShadow>
+      <meshStandardMaterial vertexColors color="#ae9680" roughness={1} />
     </instancedMesh>
-    <instancedMesh key={`leaves-${count}`} ref={broadleaf} args={[broadleafGeometry, undefined, count]} castShadow={quality !== 'low'} receiveShadow>
-      <meshStandardMaterial vertexColors roughness={0.96} />
+    <instancedMesh key={`leaf-bark-${count}`} ref={leafWood} args={[broadleafGeometry.wood, undefined, count]} receiveShadow>
+      <meshStandardMaterial vertexColors color="#ae9680" roughness={1} />
+    </instancedMesh>
+    <instancedMesh key={`pines-${count}`} ref={pine} args={[pineGeometry.leaves, undefined, count]} castShadow={quality !== 'low'} receiveShadow>
+      <meshStandardMaterial map={pineLeaves} alphaTest={0.30} alphaToCoverage={quality !== 'low'} side={THREE.DoubleSide} roughness={0.91} />
+    </instancedMesh>
+    <instancedMesh key={`leaves-${count}`} ref={broadleaf} args={[broadleafGeometry.leaves, undefined, count]} castShadow={quality !== 'low'} receiveShadow>
+      <meshStandardMaterial map={broadLeaves} alphaTest={0.38} alphaToCoverage={quality !== 'low'} side={THREE.DoubleSide} roughness={0.92} />
     </instancedMesh>
     <instancedMesh key={`rock-${count}`} ref={rock} args={[undefined, undefined, Math.floor(count / 5)]} receiveShadow>
       <dodecahedronGeometry args={[1, 0]} /><meshStandardMaterial color="#716960" roughness={1} flatShading />

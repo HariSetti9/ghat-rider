@@ -3,7 +3,6 @@ import { useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { useGameStore } from '../store/useGameStore'
 import { bikes, finishProgress, roadFrame, ROUTE_KM, START_PROGRESS, terrainHeightAt, trackLength, yawOf } from './track'
-import { rideAudio } from './audio'
 import { BikeModel, type BikeMotion } from './BikeModel'
 import { angleDelta, contactOffset, groundHeight, makeRide, RIDE_STEP, stepRide, tryWheelLift } from './dynamics'
 import { localRider, phoneMount, roomStart } from './riderPose'
@@ -22,7 +21,6 @@ export function BicycleController() {
   const ride = useRef(makeRide())
   const elapsed = useRef(0)
   const reportTimer = useRef(0)
-  const brakeTimer = useRef(0)
   const fall = useRef(0)
   const crashSlide = useRef(0)
   const lap = useRef(1)
@@ -62,7 +60,8 @@ export function BicycleController() {
     const current = ride.current
     let finished = false
     if (active) {
-      if (store.trick && store.trick.id !== handledTrick.current) {
+      const held = store.trick?.held ? store.trick.wheel : null
+      if (store.trick && (store.trick.id !== handledTrick.current || (held && !current.manoeuvre))) {
         handledTrick.current = store.trick.id
         tryWheelLift(current, store.trick.wheel, bike, store.settings.weather)
       }
@@ -70,12 +69,11 @@ export function BicycleController() {
       while (elapsed.current >= RIDE_STEP) {
         elapsed.current -= RIDE_STEP
         const before = current.progress
-        const crash = stepRide(current, store.input, bike, store.tyre, store.settings.weather, store.settings.steeringSensitivity)
+        const crash = stepRide(current, store.input, bike, store.tyre, store.settings.weather, store.settings.steeringSensitivity, held)
         if (crash) {
           crashSlide.current = current.speed
           fall.current = 0.001
           store.crash(crash)
-          rideAudio.crash(Math.max(0.55, current.speed / 9))
           break
         }
         if (store.endless && current.progress < before - 0.5) lap.current++
@@ -86,12 +84,6 @@ export function BicycleController() {
         }
       }
       peakSpeed.current = Math.max(peakSpeed.current, current.speed * 3.6)
-      brakeTimer.current -= dt
-      if (brakeTimer.current <= 0 && (store.input.brake || current.tyreSlip > 1.3) && current.speed > 5) {
-        rideAudio.brake(Math.min(0.85, current.speed / bike.maxSpeed))
-        brakeTimer.current = 0.19
-      }
-      rideAudio.update(current.speed, store.input.accelerate)
     } else if (screen === 'playing' && store.status === 'crashed') {
       fall.current += dt
       crashSlide.current = THREE.MathUtils.damp(crashSlide.current, 0, 3.8, dt)
@@ -99,13 +91,13 @@ export function BicycleController() {
       current.offset += crashSlide.current * Math.sin(current.heading) * dt
       current.speed = crashSlide.current
       current.lift = THREE.MathUtils.damp(current.lift, 0, 4.6, dt)
-    } else {
-      rideAudio.update(0, false)
     }
 
     if (active) {
       reportTimer.current -= dt
-      if (reportTimer.current <= 0 || finished) {
+      const liftChanged = Math.sign(Math.abs(current.lift) > 0.09 ? current.lift : 0)
+        !== Math.sign(Math.abs(store.telemetry.lift) > 0.09 ? store.telemetry.lift : 0)
+      if (reportTimer.current <= 0 || finished || liftChanged) {
         const progress = current.progress / (store.endless ? 1 : finishProgress)
         store.setTelemetry({
           speed: current.speed * 3.6,

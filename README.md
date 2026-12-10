@@ -13,7 +13,6 @@ A real-time browser-based 3D mountain bicycle simulator inspired by Indian ghat 
 - Layered ridges, moving clouds, textured road surfaces and clear, fog, rain, sunset and night presets
 - Laced wheels with tyre tread and disc brakes, and a rider animated to match pedal cadence
 - Crash detection for overspeed cornering and leaving the road; checkpoint recovery
-- Procedural wind, bicycle-chain, brake and crash audio through Web Audio
 - Interactive 3D garage with three bicycles, tyre compounds and frame colours that alter physics
 - Settings and best time persisted in LocalStorage
 - Responsive fullscreen UI and landscape guidance on phones
@@ -55,7 +54,7 @@ The build needs no environment variables or paid services. Friend rooms use the 
 
 ## Music and friend rooms
 
-Open **Music** from the menu or ride HUD. Add device audio files, direct HTTPS audio URLs, YouTube links, or Spotify Share links to the queue. Device audio and direct streams play in any camera. Cycle **CAM** to **Phone** for the embedded player. YouTube playlists have Previous and Next controls and pause when the Phone view closes. Embedded media is subject to the provider's availability.
+Open **Music** from the menu or ride HUD, or press **M**. Add device audio files, direct HTTPS audio URLs, YouTube links, or Spotify Share links to the queue. Device audio and direct streams play in any camera. Cycle **CAM** to **Phone** for the embedded player. YouTube playlists have Previous and Next controls and pause when the Phone view closes. Embedded media is subject to the provider's availability.
 
 Choose **Ride with Friends → Create room** and share the four-letter code or copy the invite link. Each rider chooses **Start Endless Ride** once connected. The host must keep the room open. Rooms are live sessions and disappear when the host leaves. Restrictive networks may prevent browsers from establishing a direct WebRTC connection.
 
@@ -67,17 +66,16 @@ Open **Weather** to preview and select the live 3D conditions, including **Auror
 - Down Arrow: brake
 - Left Arrow: steer and lean left
 - Right Arrow: steer and lean right
-- Double-tap Up or use **Front lift** to lift the front wheel at riding speed.
-- Double-tap Down or use **Rear lift** to shift onto the front wheel. Lift on a straight, paved stretch at moderate speed.
+- Hold **Front lift**, or double-tap Up and hold the second press, to raise the front wheel.
+- Hold **Rear lift**, or double-tap Down and hold the second press, to raise the rear wheel. Release to land. Lift on a straight, paved stretch at moderate speed.
 
-Pause, camera switching, settings and fullscreen are deliberately on-screen controls.
+**M** opens Music, **S** opens Settings, **F** toggles fullscreen, **C** changes camera, and **P** pauses or resumes a ride. Select the route map to view a close-up of the waterfall hairpins and their advisory speeds.
 
 ## Known limitations
 
 - Araku Valley is the playable area. Endless Ride repeats its continuous circuit.
 - The bicycle and rider use original procedural geometry and physics-linked rider animation.
 - Traffic is environmental in this release. Vehicle avoidance AI and collision-driven ragdolls are planned.
-- Procedural Web Audio is used so the project has no external audio licensing or hotlink dependency.
 - Ultra quality is intended for discrete GPUs; mobile devices should use Low or Medium.
 
 ## License and location note

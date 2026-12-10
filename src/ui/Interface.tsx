@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { useGameStore } from '../store/useGameStore'
 import { bikes, ROUTE_KM, switchbacks, trackLength } from '../game/track'
 import { useFriends } from '../game/friends'
@@ -6,7 +6,7 @@ import { FriendRoom, inviteFromLocation } from './FriendRoom'
 import { RideMusic } from './RideMusic'
 import { WeatherPanel } from './WeatherPanel'
 import { RouteMap, upcomingHairpin } from './RouteMap'
-import type { BikeId, Quality, TyreId } from '../types'
+import type { BikeId, Quality, TyreId, WheelLift } from '../types'
 
 const mountains = [
   { name: 'Araku Valley', state: 'READY', difficulty: 'EASY', distance: `${ROUTE_KM.toFixed(2)} KM`, elevation: '1,180 M', weather: 'CLEAR / FOG / RAIN', copy: 'Coffee-green ridges, open valleys and a fast flowing descent.' },
@@ -21,6 +21,33 @@ function Brand() {
 
 type Panel = 'music' | 'friends' | 'weather' | 'map'
 
+function KeyHint({ children }: { children: string }) {
+  return <kbd className="shortcut-key" aria-hidden="true">{children}</kbd>
+}
+
+function toggleSettings() {
+  const game = useGameStore.getState()
+  if (game.screen === 'settings') {
+    game.setScreen(game.status === 'idle' ? 'menu' : 'playing')
+  } else if (game.screen === 'menu' || game.screen === 'playing') {
+    game.pause()
+    game.setScreen('settings')
+  }
+}
+
+function togglePause() {
+  const game = useGameStore.getState()
+  if (game.status === 'paused') game.resume()
+  else game.pause()
+}
+
+async function toggleFullscreen() {
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen()
+    else if (document.fullscreenEnabled) await document.documentElement.requestFullscreen()
+  } catch { /* The browser may deny fullscreen. */ }
+}
+
 function MenuScreen({ openPanel }: { openPanel: (panel: Panel) => void }) {
   const setScreen = useGameStore((s) => s.setScreen)
   const startRide = useGameStore((s) => s.startRide)
@@ -28,7 +55,8 @@ function MenuScreen({ openPanel }: { openPanel: (panel: Panel) => void }) {
     <main className="menu-screen screen-layer">
       <header className="topbar"><Brand /><div className="menu-tools">
         <button className="back-button" onClick={() => openPanel('weather')}>WEATHER</button>
-        <button className="back-button" onClick={() => openPanel('music')}>MUSIC</button>
+        <button className="back-button" aria-keyshortcuts="M" onClick={() => openPanel('music')}>MUSIC <KeyHint>M</KeyHint></button>
+        <FullscreenButton className="back-button" />
       </div></header>
       <section className="hero-copy">
         <div className="eyebrow">A REAL-TIME MOUNTAIN DESCENT</div>
@@ -42,17 +70,17 @@ function MenuScreen({ openPanel }: { openPanel: (panel: Panel) => void }) {
           </div>
           <button onClick={() => setScreen('mountains')}>MOUNTAIN SELECTION</button>
           <button onClick={() => setScreen('garage')}>BICYCLE GARAGE</button>
-          <div className="menu-action-row"><button onClick={() => setScreen('settings')}>SETTINGS</button><button onClick={() => setScreen('howto')}>HOW TO PLAY</button></div>
+          <div className="menu-action-row"><button aria-keyshortcuts="S" onClick={toggleSettings}>SETTINGS <KeyHint>S</KeyHint></button><button onClick={() => setScreen('howto')}>HOW TO PLAY</button></div>
         </div>
       </section>
     </main>
   )
 }
 
-function BackButton({ label = 'BACK' }: { label?: string }) {
+function BackButton({ label = 'BACK', shortcut }: { label?: string, shortcut?: string }) {
   const setScreen = useGameStore((s) => s.setScreen)
   const status = useGameStore((s) => s.status)
-  return <button className="back-button" onClick={() => setScreen(status === 'paused' ? 'playing' : 'menu')}>{label}</button>
+  return <button className="back-button" aria-keyshortcuts={shortcut} onClick={() => setScreen(status === 'idle' ? 'menu' : 'playing')}>{label}{shortcut && <KeyHint>{shortcut}</KeyHint>}</button>
 }
 
 function MountainScreen() {
@@ -119,13 +147,12 @@ function SettingsScreen({ openPanel }: { openPanel: (panel: Panel) => void }) {
   const reset = useGameStore((s) => s.resetProgress)
   return (
     <main className="settings-screen screen-layer">
-      <header className="topbar"><Brand /><BackButton label="APPLY & BACK" /></header>
+      <header className="topbar"><Brand /><BackButton label="APPLY & BACK" shortcut="S" /></header>
       <section className="settings-content">
         <div className="section-heading"><span>RIDE CONFIGURATION</span><h2>SYSTEM<br />SETTINGS</h2></div>
         <div className="settings-columns">
           <div className="settings-group"><h3>GRAPHICS & WEATHER</h3><label className="select-row"><span>QUALITY</span><select value={settings.quality} onChange={(e) => setSettings({ quality: e.target.value as Quality })}>{['low', 'medium', 'high', 'ultra'].map((v) => <option key={v}>{v}</option>)}</select></label><div className="select-row"><span>WEATHER</span><button className="back-button" onClick={() => openPanel('weather')}>Choose preset</button></div><label className="toggle-row"><span>MOTION EFFECTS</span><input type="checkbox" checked={settings.motionEffects} onChange={(e) => setSettings({ motionEffects: e.target.checked })} /></label><RangeSetting label="CAMERA SHAKE" value={settings.cameraShake} onChange={(cameraShake) => setSettings({ cameraShake })} /></div>
-          <div className="settings-group"><h3>AUDIO</h3><label className="toggle-row"><span>MUTE ALL</span><input type="checkbox" checked={settings.muted} onChange={(e) => setSettings({ muted: e.target.checked })} /></label><RangeSetting label="MASTER" value={settings.masterVolume} onChange={(masterVolume) => setSettings({ masterVolume })} /><RangeSetting label="ENVIRONMENT" value={settings.environmentVolume} onChange={(environmentVolume) => setSettings({ environmentVolume })} /><RangeSetting label="RIDE EFFECTS" value={settings.effectsVolume} onChange={(effectsVolume) => setSettings({ effectsVolume })} /></div>
-          <div className="settings-group"><h3>CONTROLS</h3><RangeSetting label="STEERING" value={settings.steeringSensitivity} min={0.65} max={1.35} step={0.05} onChange={(steeringSensitivity) => setSettings({ steeringSensitivity })} /><p className="settings-note">Riding always uses only the four arrow keys. Camera, pause, restart and fullscreen stay on-screen.</p><button className="danger-button" onClick={reset}>RESET SAVED PROGRESS</button></div>
+          <div className="settings-group"><h3>CONTROLS</h3><RangeSetting label="STEERING" value={settings.steeringSensitivity} min={0.65} max={1.35} step={0.05} onChange={(steeringSensitivity) => setSettings({ steeringSensitivity })} /><p className="settings-note">Double-tap Up or Down and hold the second press for a wheel lift. Press M for music, S for settings, F for fullscreen, C for camera, or P to pause and resume.</p><button className="danger-button" onClick={reset}>RESET SAVED PROGRESS</button></div>
         </div>
       </section>
     </main>
@@ -152,21 +179,49 @@ function MapPanel({ onClose }: { onClose: () => void }) {
         <RouteMap progress={progress} endless={endless} />
         <div><h3>Waterfall switchbacks</h3>
           <p>{(endless ? trackLength / 1000 : ROUTE_KM).toFixed(2)} km · Contours show elevation</p>
-          <ol>{switchbacks.map(({ progress: corner, turn }) =>
-            <li key={corner}>{(corner * trackLength / 1000).toFixed(2)} km · {turn} hairpin</li>
+          <RouteMap progress={progress} endless={endless} zoom />
+          <ol>{switchbacks.map(({ progress: corner, turn, speed }) =>
+            <li key={corner}>{(corner * trackLength / 1000).toFixed(2)} km · {turn} hairpin · {speed} km/h</li>
           )}</ol>
-          <p>Amber shows your position. Teal dots show friends on the circuit.</p>
+          <p>Amber marks your position. Blue lines mark waterfalls.</p>
         </div>
       </div>
     </section>
   </div>
 }
 
-function FullscreenButton() {
+function FullscreenButton({ className }: { className?: string }) {
   const [active, setActive] = useState(Boolean(document.fullscreenElement))
   useEffect(() => { const update = () => setActive(Boolean(document.fullscreenElement)); document.addEventListener('fullscreenchange', update); return () => document.removeEventListener('fullscreenchange', update) }, [])
-  const toggle = async () => { try { if (document.fullscreenElement) await document.exitFullscreen(); else await document.documentElement.requestFullscreen() } catch { /* Browser may deny fullscreen. */ } }
-  return <button onClick={toggle}>{active ? 'EXIT FULL' : 'FULLSCREEN'}</button>
+  return <button className={className} aria-keyshortcuts="F" aria-pressed={active} disabled={!document.fullscreenEnabled} onClick={toggleFullscreen}>{active ? 'EXIT FULL' : 'FULLSCREEN'} <KeyHint>F</KeyHint></button>
+}
+
+function LiftButton({ wheel, active }: { wheel: WheelLift, active: boolean }) {
+  const setLift = useGameStore((s) => s.setWheelLift)
+  const isActionKey = (key: string) => key === ' ' || key === 'Enter'
+  return <button data-lift-active={active} title={`Hold here or double-tap and hold ${wheel === 'front' ? 'Up' : 'Down'}`}
+    onPointerDown={(event) => {
+      if (event.button !== 0) return
+      event.currentTarget.setPointerCapture(event.pointerId)
+      setLift(wheel, true)
+    }}
+    onLostPointerCapture={() => setLift(wheel, false)}
+    onKeyDown={(event) => {
+      if (!isActionKey(event.key)) return
+      event.preventDefault()
+      if (!event.repeat) setLift(wheel, true)
+    }}
+    onKeyUp={(event) => {
+      if (!isActionKey(event.key)) return
+      event.preventDefault()
+      setLift(wheel, false)
+    }}
+    onBlur={() => setLift(wheel, false)}
+    onClick={(event) => {
+      if (event.detail !== 0) return
+      setLift(wheel, true)
+      setLift(wheel, false)
+    }}>{wheel === 'front' ? 'Front lift' : 'Rear lift'}</button>
 }
 
 function HUD({ openPanel }: { openPanel: (panel: Panel) => void }) {
@@ -177,19 +232,16 @@ function HUD({ openPanel }: { openPanel: (panel: Panel) => void }) {
   const telemetry = useGameStore((s) => s.telemetry)
   const cameraMode = useGameStore((s) => s.cameraMode)
   const toggleCamera = useGameStore((s) => s.toggleCamera)
-  const pause = useGameStore((s) => s.pause)
-  const setScreen = useGameStore((s) => s.setScreen)
-  const liftWheel = useGameStore((s) => s.liftWheel)
   const [cinematic, setCinematic] = useState(false)
   const warning = upcomingHairpin(telemetry.progress, endless)
   const cameraLabel = { first: 'RIDER', third: 'CHASE', phone: 'PHONE' }[cameraMode]
   return (
     <div className={cinematic ? 'hud cinematic' : 'hud'}>
       <div className="hud-top"><Brand /><div className="hud-controls">
-        <button onClick={toggleCamera} title="Cycle Rider, Chase, and Phone views">CAM: {cameraLabel}</button>
-        <button onClick={() => openPanel('music')}>MUSIC</button>
+        <button onClick={toggleCamera} aria-keyshortcuts="C" title="Cycle Rider, Chase, and Phone views">CAM: {cameraLabel} <KeyHint>C</KeyHint></button>
+        <button onClick={() => openPanel('music')} aria-keyshortcuts="M">MUSIC <KeyHint>M</KeyHint></button>
         {endless && <button onClick={() => openPanel('friends')}>{roomActive ? `RIDERS ${riderCount + 1}` : 'FRIENDS'}</button>}
-        <button onClick={() => { pause(); setScreen('settings') }}>SETTINGS</button><FullscreenButton /><button onClick={pause}>PAUSE</button>
+        <button onClick={toggleSettings} aria-keyshortcuts="S">SETTINGS <KeyHint>S</KeyHint></button><FullscreenButton /><button onClick={togglePause} aria-keyshortcuts="P">PAUSE <KeyHint>P</KeyHint></button>
       </div></div>
       {!cinematic && <>
         <div className="speed-cluster"><span className="speed-value">{Math.round(telemetry.speed)}</span>
@@ -206,8 +258,8 @@ function HUD({ openPanel }: { openPanel: (panel: Panel) => void }) {
         {warning && <div className="hairpin-warning">{warning.turn} hairpin <b>{warning.metres} m</b> · {warning.speed} km/h</div>}
         <div className="ride-progress"><i style={{ width: `${telemetry.progress * 100}%` }} /></div>
         <div className="lift-controls" aria-label="Wheel lifts">
-          <button data-lift-active={telemetry.lift > 0.09} onClick={() => liftWheel('front')} title="Double-tap Up at riding speed">Front lift</button>
-          <button data-lift-active={telemetry.lift < -0.09} onClick={() => liftWheel('rear')} title="Double-tap Down at riding speed">Rear lift</button>
+          <LiftButton wheel="front" active={telemetry.lift > 0.09} />
+          <LiftButton wheel="rear" active={telemetry.lift < -0.09} />
         </div>
       </>}
       {cameraMode !== 'phone' && <button className="cinematic-toggle" onClick={() => setCinematic((v) => !v)}>{cinematic ? 'SHOW HUD' : 'CINEMATIC'}</button>}
@@ -241,7 +293,7 @@ function RideModal() {
   if (status === 'riding') return null
   const format = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`
   if (status === 'crashed') return <div className="ride-modal"><span>RIDE INTERRUPTED</span><h2>YOU LOST<br />THE LINE</h2><p>{reason}</p><div className="modal-actions"><button className="primary-action compact" onClick={recover}><span>RECOVER</span><small>CHECKPOINT {telemetry.checkpoint + 1}</small></button><button onClick={() => setScreen('menu')}>RETURN TO MENU</button></div></div>
-  if (status === 'paused') return <div className="ride-modal"><span>RIDE PAUSED</span><h2>MOUNTAIN<br />WAITS</h2><div className="modal-actions"><button className="primary-action compact" onClick={resume}><span>RESUME</span><small>CONTINUE DESCENT</small></button><button onClick={recover}>RESTART CHECKPOINT</button><button onClick={() => setScreen('menu')}>RETURN TO MENU</button></div></div>
+  if (status === 'paused') return <div className="ride-modal"><span>RIDE PAUSED</span><h2>MOUNTAIN<br />WAITS</h2><div className="modal-actions"><button className="primary-action compact" aria-keyshortcuts="P" onClick={resume}><span>RESUME <KeyHint>P</KeyHint></span><small>CONTINUE DESCENT</small></button><button onClick={recover}>RESTART CHECKPOINT</button><button onClick={() => setScreen('menu')}>RETURN TO MENU</button></div></div>
   if (status === 'complete') return <div className="ride-modal complete"><span>ARAKU VALLEY · COMPLETE</span><h2>EDGE<br />CONQUERED</h2><dl><div><dt>TIME</dt><dd>{format(finishTime)}</dd></div><div><dt>BEST</dt><dd>{format(bestTime)}</dd></div><div><dt>MAX SPEED</dt><dd>{Math.round(telemetry.peakSpeed)} KM/H</dd></div><div><dt>CRASHES</dt><dd>{crashes}</dd></div></dl><div className="modal-actions"><button className="primary-action compact" onClick={() => startRide()}><span>RIDE AGAIN</span><small>FREE RIDE</small></button><button onClick={() => setScreen('menu')}>RETURN TO MENU</button></div></div>
   return null
 }
@@ -250,18 +302,44 @@ export function Interface() {
   const screen = useGameStore((s) => s.screen)
   const [panel, setPanel] = useState<Panel | null>(() => inviteFromLocation() ? 'friends' : null)
   const resumeOnClose = useRef(false)
-  const openPanel = (next: Panel) => {
+  const openPanel = useCallback((next: Panel) => {
     const game = useGameStore.getState()
     game.clearInputs()
     resumeOnClose.current = game.screen === 'playing' && game.status === 'riding'
     if (resumeOnClose.current) game.pause()
     setPanel(next)
-  }
-  const closePanel = () => {
+  }, [])
+  const closePanel = useCallback(() => {
     setPanel(null)
     if (resumeOnClose.current) useGameStore.getState().resume()
     resumeOnClose.current = false
-  }
+  }, [])
+
+  useEffect(() => {
+    const handleKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.repeat || event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return
+      const el = event.target
+      if (el instanceof HTMLElement && (el.isContentEditable || el.closest('input, textarea, select, [role="textbox"]'))) return
+      const key = event.key.toLowerCase()
+      const game = useGameStore.getState()
+      if (key === 'f') {
+        event.preventDefault()
+        void toggleFullscreen()
+      } else if (key === 'm' && (panel === 'music' || (!panel && (game.screen === 'menu' || game.screen === 'playing')))) {
+        event.preventDefault()
+        if (panel === 'music') closePanel()
+        else openPanel('music')
+      } else if (!panel && key === 's' && ['menu', 'settings', 'playing'].includes(game.screen)) {
+        event.preventDefault()
+        toggleSettings()
+      } else if (!panel && game.screen === 'playing' && (game.status === 'riding' || game.status === 'paused')) {
+        if (key === 'c') { event.preventDefault(); game.toggleCamera() }
+        if (key === 'p') { event.preventDefault(); togglePause() }
+      }
+    }
+    window.addEventListener('keydown', handleKey)
+    return () => window.removeEventListener('keydown', handleKey)
+  }, [panel, openPanel, closePanel])
   return <div className="interface">
     <div inert={panel !== null}>
       {screen === 'menu' && <MenuScreen openPanel={openPanel} />}

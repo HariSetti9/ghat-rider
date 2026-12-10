@@ -1,13 +1,7 @@
 import { useFrame } from '@react-three/fiber'
 import { useMemo, useRef } from 'react'
 import * as THREE from 'three'
-import { terrainHeightAt } from './track'
-
-const waterfalls = [
-  { points: [[308, -220], [270, -206], [249, -178], [220, -159]], width: 12.6 },
-  { points: [[-305, -433], [-274, -455], [-230, -473], [-198, -489]], width: 15.1 },
-  { points: [[510, -1097], [479, -1120], [448, -1144], [418, -1158]], width: 12.2 },
-] satisfies { points: [number, number][]; width: number }[]
+import { terrainHeightAt, waterfallGuides } from './track'
 
 const waterfallVertex = `
 varying vec2 flowUv;
@@ -127,5 +121,5 @@ function Falls({ guide, width }: { guide: [number, number][]; width: number }) {
 }
 
 export function Waterfalls() {
-  return waterfalls.map(({ points, width }, i) => <Falls key={i} guide={points} width={width} />)
+  return waterfallGuides.map(({ points, width }, i) => <Falls key={i} guide={points} width={width} />)
 }

@@ -1,5 +1,5 @@
 import { memo } from 'react'
-import { finishProgress, switchbacks, terrainHeightAt, trackLength, trackSamples } from '../game/track'
+import { finishProgress, switchbacks, terrainHeightAt, trackLength, trackSamples, waterfallGuides } from '../game/track'
 import { remoteRiders } from '../game/friends'
 
 function makeMap(endless: boolean) {
@@ -13,8 +13,15 @@ function makeMap(endless: boolean) {
   const yOffset = (238 - spanZ * scale) / 2
   const toMap = (x: number, z: number) => [xOffset + (x - minX) * scale, yOffset + (z - minZ) * scale]
   const points = samples.map(({ x, z }) => toMap(x, z))
-  const line = points.filter((_, i) => i % 2 === 0 || i === points.length - 1)
-    .map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(2)} ${y.toFixed(2)}`).join('')
+  const trace = (vertices: number[][]) => vertices.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(2)} ${y.toFixed(2)}`).join('')
+  const line = trace(points)
+  const falls = waterfallGuides.map(({ points }) => trace(points.map(([x, z]) => toMap(x, z))))
+  const corners = switchbacks.map(({ progress }) => {
+    const point = trackSamples[indexAt(progress, trackSamples.length)]
+    return toMap(point.x, point.z)
+  })
+  const detailStart = toMap(20, -375), detailEnd = toMap(330, -128)
+  const detail = [detailStart[0], detailStart[1], detailEnd[0] - detailStart[0], detailEnd[1] - detailStart[1]].join(' ')
   const bands = [25, 65, 105, 150, 200, 255, 315, 380]
   const rows = 47, cols = 28
   const heights = Array.from({ length: rows + 1 }, (_, y) => Array.from({ length: cols + 1 }, (_, x) =>
@@ -37,7 +44,7 @@ function makeMap(endless: boolean) {
     }
     return path
   })
-  return { line, points, contours }
+  return { line, points, contours, falls, corners, detail }
 }
 
 const descent = makeMap(false)
@@ -53,23 +60,23 @@ const Contours = memo(function Contours({ endless }: { endless: boolean }) {
   </g>
 })
 
-export function RouteMap({ progress, endless }: { progress: number; endless: boolean }) {
-  const { line, points } = endless ? circuit : descent
+export function RouteMap({ progress, endless, zoom = false }: { progress: number; endless: boolean; zoom?: boolean }) {
+  const { line, points, falls, corners, detail } = endless ? circuit : descent
   const [x, y] = points[indexAt(progress, points.length)]
-  const fraction = endless ? 1 : finishProgress
   const [startX, startY] = points[0]
   const [endX, endY] = points[points.length - 1]
-  return <svg className="trail-map" viewBox="0 0 148 238" role="img" aria-label="Topographic route map">
+  return <svg className={`trail-map${zoom ? ' trail-map-zoom' : ''}`} viewBox={zoom ? detail : '0 0 148 238'} role="img" aria-label={zoom ? 'Close-up of the three waterfall hairpins' : 'Topographic route map'}>
     <Contours endless={endless} />
+    <g className="map-water">{falls.map((path) => <path key={path} d={path} />)}</g>
     <path className="map-route-shadow" d={line} />
     <path className="map-route" d={line} />
     <path className="map-route-done" d={line} pathLength={1} strokeDasharray={`${Math.max(0.001, progress)} 1`} />
     <circle className="map-start" cx={startX} cy={startY} r="4" />
     {!endless && <rect className="map-finish" x={endX - 3} y={endY - 3} width="6" height="6" />}
-    {switchbacks.map(({ progress: corner }, index) => {
-      const [cx, cy] = points[indexAt(corner / fraction, points.length)]
-      return <circle className="map-hairpin" key={index} cx={cx} cy={cy} r="3" />
-    })}
+    {corners.map(([cx, cy], index) => <g key={index}>
+      <circle className="map-hairpin" cx={cx} cy={cy} r={zoom ? 1.05 : 3} />
+      {zoom && <text className="map-hairpin-number" x={cx} y={cy} dy=".34em">{index + 1}</text>}
+    </g>)}
     {endless && Array.from(remoteRiders.values(), ({ id, pose, color }) => {
       if (!pose) return null
       const [cx, cy] = points[indexAt(pose.progress, points.length)]

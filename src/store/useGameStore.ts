@@ -21,7 +21,7 @@ interface GameState {
   finishTime: number
   bestTime: number
   recoveryNonce: number
-  trick: { wheel: WheelLift; id: number } | null
+  trick: { wheel: WheelLift; id: number; held: boolean } | null
   settings: Settings
   setScreen: (screen: Screen) => void
   startRide: (mode?: 'free' | 'endless') => void
@@ -35,7 +35,7 @@ interface GameState {
   setTelemetry: (telemetry: Partial<Telemetry>) => void
   toggleCamera: () => void
   setCamera: (mode: CameraMode) => void
-  liftWheel: (wheel: WheelLift) => void
+  setWheelLift: (wheel: WheelLift, held: boolean) => void
   selectBike: (bike: BikeId) => void
   setBikeColor: (color: string) => void
   setTyre: (tyre: TyreId) => void
@@ -58,15 +58,13 @@ const defaultTelemetry: Telemetry = {
 
 const defaultSettings: Settings = {
   quality: 'high',
-  masterVolume: 0.72,
-  environmentVolume: 0.68,
-  effectsVolume: 0.78,
-  muted: false,
   cameraShake: 0.35,
   motionEffects: true,
   steeringSensitivity: 1,
   weather: 'clear',
 }
+
+let liftRequest = 0
 
 export const useGameStore = create<GameState>()(
   persist(
@@ -96,10 +94,10 @@ export const useGameStore = create<GameState>()(
         crashCount: 0, crashReason: '', runStartedAt: performance.now(), finishTime: 0, trick: null,
         recoveryNonce: get().recoveryNonce + 1,
       }),
-      pause: () => get().status === 'riding' && set({ status: 'paused', input: { accelerate: false, brake: false, left: false, right: false } }),
+      pause: () => get().status === 'riding' && set({ status: 'paused', trick: null, input: { accelerate: false, brake: false, left: false, right: false } }),
       resume: () => get().status === 'paused' && set({ status: 'riding' }),
       crash: (crashReason) => get().status === 'riding' && set((state) => ({
-        status: 'crashed', crashReason, crashCount: state.crashCount + 1,
+        status: 'crashed', crashReason, crashCount: state.crashCount + 1, trick: null,
         input: { accelerate: false, brake: false, left: false, right: false },
       })),
       recover: () => set((state) => ({
@@ -111,14 +109,19 @@ export const useGameStore = create<GameState>()(
         set({ status: 'complete', finishTime, bestTime: !best || finishTime < best ? finishTime : best })
       },
       setInput: (name, active) => set((state) => ({ input: { ...state.input, [name]: active } })),
-      clearInputs: () => set({ input: { accelerate: false, brake: false, left: false, right: false } }),
+      clearInputs: () => set({ trick: null, input: { accelerate: false, brake: false, left: false, right: false } }),
       setTelemetry: (telemetry) => set((state) => ({ telemetry: { ...state.telemetry, ...telemetry } })),
       toggleCamera: () => set((state) => ({
         cameraMode: state.cameraMode === 'first' ? 'third' : state.cameraMode === 'third' ? 'phone' : 'first',
       })),
       setCamera: (cameraMode) => set({ cameraMode }),
-      liftWheel: (wheel) => {
-        if (get().status === 'riding') set((state) => ({ trick: { wheel, id: (state.trick?.id ?? 0) + 1 } }))
+      setWheelLift: (wheel, held) => {
+        const { status, trick } = get()
+        if (held && status === 'riding' && !(trick?.held && trick.wheel === wheel)) {
+          set({ trick: { wheel, id: ++liftRequest, held: true } })
+        } else if (!held && trick?.held && trick.wheel === wheel) {
+          set({ trick: { ...trick, held: false } })
+        }
       },
       selectBike: (selectedBike) => set({ selectedBike }),
       setBikeColor: (bikeColor) => set({ bikeColor }),

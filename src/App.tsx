@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react'
 import { GameScene } from './game/GameScene'
-import { rideAudio } from './game/audio'
 import { useGameStore } from './store/useGameStore'
 import { Interface } from './ui/Interface'
 
@@ -14,28 +13,12 @@ function supportsWebGL() {
 export default function App() {
   const [ready, setReady] = useState(false)
   const [supported] = useState(supportsWebGL)
-  const settings = useGameStore((s) => s.settings)
   const screen = useGameStore((s) => s.screen)
-
-  useEffect(() => {
-    const activateAudio = () => {
-      const config = useGameStore.getState().settings
-      void rideAudio.init().then(() => {
-        rideAudio.configure(config.masterVolume, config.environmentVolume, config.effectsVolume, config.muted)
-      }).catch(() => { /* The ride is available even if Web Audio is blocked. */ })
-    }
-    window.addEventListener('pointerdown', activateAudio, { once: true })
-    window.addEventListener('keydown', activateAudio, { once: true })
-    return () => { window.removeEventListener('pointerdown', activateAudio); window.removeEventListener('keydown', activateAudio) }
-  }, [])
-
-  useEffect(() => {
-    rideAudio.configure(settings.masterVolume, settings.environmentVolume, settings.effectsVolume, settings.muted)
-  }, [settings.masterVolume, settings.environmentVolume, settings.effectsVolume, settings.muted])
 
   useEffect(() => {
     const keyMap: Record<string, 'accelerate' | 'brake' | 'left' | 'right'> = { ArrowUp: 'accelerate', ArrowDown: 'brake', ArrowLeft: 'left', ArrowRight: 'right' }
     const tapped = { accelerate: -1000, brake: -1000 }
+    let liftKey: 'accelerate' | 'brake' | null = null
     const onKey = (active: boolean) => (event: KeyboardEvent) => {
       const input = keyMap[event.key]
       if (!input || screen !== 'playing') return
@@ -44,11 +27,16 @@ export default function App() {
       const game = useGameStore.getState()
       if (active && !event.repeat && (input === 'accelerate' || input === 'brake')) {
         if (event.timeStamp - tapped[input] < 310) {
-          game.liftWheel(input === 'accelerate' ? 'front' : 'rear')
+          liftKey = input
+          game.setWheelLift(input === 'accelerate' ? 'front' : 'rear', true)
           tapped[input] = -1000
         } else {
           tapped[input] = event.timeStamp
         }
+      }
+      if (!active && input === liftKey) {
+        game.setWheelLift(input === 'accelerate' ? 'front' : 'rear', false)
+        liftKey = null
       }
       game.setInput(input, active)
     }
@@ -57,6 +45,7 @@ export default function App() {
     const clear = () => {
       useGameStore.getState().clearInputs()
       tapped.accelerate = tapped.brake = -1000
+      liftKey = null
     }
     window.addEventListener('keydown', down, { passive: false })
     window.addEventListener('keyup', up, { passive: false })

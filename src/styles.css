@@ -52,6 +52,9 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 
 .back-button { border: 1px solid var(--line); background: rgba(11,17,14,.58); padding: 10px 18px; font-family: 'Barlow Condensed'; letter-spacing: .17em; font-size: .72rem; cursor: pointer; transition: border .2s, background .2s; }
 .back-button:hover { border-color: var(--amber); background: rgba(33,42,37,.8); }
+.shortcut-key { display: inline-grid; place-items: center; vertical-align: middle; min-width: 1.45em; height: 1.45em; margin-inline-start: .38em; border: 1px solid rgba(255, 225, 173, .44); border-radius: 3px; background: rgba(22, 28, 23, .68); color: #ffe3b0; font: 700 .9em/1 'Barlow Condensed', sans-serif; letter-spacing: 0; text-shadow: none; }
+@media (hover: none) and (pointer: coarse) { .shortcut-key { display: none; } }
+@media (max-width: 480px) { .menu-tools .back-button { padding-inline: 6px; letter-spacing: .08em; } }
 .selection-screen::before, .settings-screen::before, .howto-screen::before { background: rgba(9,15,12,.76); backdrop-filter: blur(4px); }
 .selection-content { position: relative; z-index: 2; height: calc(100% - 84px); padding: 5vh 7vw 5vh; display: grid; grid-template-columns: .7fr 1fr .9fr; align-items: center; gap: 5vw; }
 .section-heading h2 { font-size: clamp(3.3rem, 5.7vw, 6.4rem); line-height: .82; }
@@ -271,9 +274,18 @@ kbd { min-width: 46px; height: 46px; display: grid; place-items: center; border:
 .map-you-halo { fill: #ffd68655; }
 .map-friend { stroke: #151f1c; stroke-width: 1.1; }
 .map-friend[data-wheel-lift] { stroke: #fff0c1; stroke-width: 2.2; }
+.map-water { stroke: #86d3e7; stroke-width: 1.05; stroke-linecap: round; fill: none; }
+.trail-map-zoom .map-contours { stroke-width: .13; }
+.trail-map-zoom .map-route-shadow { stroke-width: 1.12; }
+.trail-map-zoom .map-route, .trail-map-zoom .map-route-done { stroke-width: .57; }
+.trail-map-zoom .map-hairpin { stroke-width: .18; }
+.trail-map-zoom .map-water { stroke-width: .32; }
+.trail-map-zoom .map-you, .trail-map-zoom .map-you-halo, .trail-map-zoom .map-friend { transform-box: fill-box; transform-origin: center; transform: scale(.30); }
+.map-hairpin-number { fill: #fff6df; text-anchor: middle; font: 700 1.38px 'Barlow Condensed', sans-serif; }
 .feature-panel.map-panel { width: min(100%, 650px); }
 .map-overview { display: grid; grid-template-columns: minmax(100px, .9fr) 1fr; align-items: start; gap: clamp(10px, 3vw, 30px); margin-top: 16px; }
 .map-overview .trail-map { width: 100%; max-height: 55vh; border: 1px solid #496658; background: #20392c; }
+.map-overview .trail-map-zoom { max-height: 26vh; display: block; }
 .map-overview h3 { margin: 4px 0 6px; font-size: 1.1rem; }
 .map-overview ol { padding-left: 21px; font-size: .86rem; color: #ece8d4; line-height: 1.7; }
 .hairpin-warning {

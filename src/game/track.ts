@@ -43,6 +43,12 @@ export const switchbacks = [
   { progress: progressAt(189, -290), turn: 'left', speed: 29 },
 ] as const
 
+export const waterfallGuides: { points: [number, number][]; width: number }[] = [
+  { points: [[308, -220], [270, -206], [249, -178], [220, -159]], width: 12.6 },
+  { points: [[-305, -433], [-274, -455], [-230, -473], [-198, -489]], width: 15.1 },
+  { points: [[510, -1097], [479, -1120], [448, -1144], [418, -1158]], width: 12.2 },
+]
+
 export const bikes: Record<string, BikeSpec> = {
   downhill: { id: 'downhill', name: 'Downhill Pro', role: 'Maximum control', mass: 17.8, pedalForce: 5.4, braking: 9.4, grip: 1.08, stability: 1.18, maxSpeed: 20.5 },
   trail: { id: 'trail', name: 'Trail X', role: 'Balanced all-rounder', mass: 14.6, pedalForce: 6.2, braking: 8.2, grip: 1, stability: 1, maxSpeed: 22.5 },
@@ -119,7 +125,20 @@ export function roadNear(x: number, z: number) {
 
 function ridge(x: number, z: number, px: number, pz: number, width: number, depth: number, height: number) {
   const d = Math.hypot((x - px) / width, (z - pz) / depth)
-  return height * Math.exp(-(d ** 1.45))
+  return height * Math.exp(-(d ** 1.27))
+}
+
+function mountainNoise(x: number, z: number) {
+  const ix = Math.floor(x), iz = Math.floor(z)
+  const tx = x - ix, tz = z - iz
+  const a = tx * tx * (3 - 2 * tx), b = tz * tz * (3 - 2 * tz)
+  const hash = (u: number, v: number) => {
+    let n = Math.imul(u, 374761393) + Math.imul(v, 668265263)
+    n = Math.imul(n ^ (n >>> 13), 1274126177)
+    return ((n ^ (n >>> 16)) >>> 0) / 4294967295
+  }
+  return THREE.MathUtils.lerp(THREE.MathUtils.lerp(hash(ix, iz), hash(ix + 1, iz), a),
+    THREE.MathUtils.lerp(hash(ix, iz + 1), hash(ix + 1, iz + 1), a), b)
 }
 
 export function terrainHeightAt(x: number, z: number) {
@@ -136,10 +155,17 @@ export function terrainHeightAt(x: number, z: number) {
     + ridge(x, z, 497, -1120, 115, 142, 143)
   const horizon = ridge(xx, z, -125, -1900, 220, 235, 325)
     + ridge(xx, z, 390, -2080, 245, 270, 497)
-  const roughness = Math.sin(x * 0.031 + z * 0.018) * 10
-    + Math.cos(x * 0.062 - z * 0.033) * 7
-    + Math.sin(x * 0.11 + z * 0.10) * 1.5
-  const mountain = -44 + western + eastern + horizon + cliffs + roughness
+  const summits = ridge(xx, z, -272, -596, 92, 124, 114)
+    + ridge(xx, z, 460, -548, 119, 137, 118)
+    + ridge(xx, z, 757, -1386, 135, 195, 131)
+    + ridge(xx, z, -404, -1708, 135, 153, 179)
+  const relief = western + eastern + horizon + cliffs + summits
+  const ribs = 1 - Math.abs(mountainNoise((x + z * 0.28) * 0.021, (z - x * 0.16) * 0.009) * 2 - 1)
+  const cuts = 1 - Math.abs(mountainNoise(x * 0.049 + ribs * 1.6, z * 0.025) * 2 - 1)
+  const roughness = (ribs - 0.57) * Math.min(73, relief * 0.27)
+    + (cuts - 0.62) * 18
+    + (mountainNoise(x * 0.108, z * 0.082) - 0.5) * 8
+  const mountain = -51 + relief + roughness
   return THREE.MathUtils.lerp(height - 1.05, mountain, THREE.MathUtils.smoothstep(distance, 13, 97))
 }
 

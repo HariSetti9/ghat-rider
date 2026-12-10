@@ -21,10 +21,6 @@ export interface BikeSpec {
 
 export interface Settings {
   quality: Quality
-  masterVolume: number
-  environmentVolume: number
-  effectsVolume: number
-  muted: boolean
   cameraShake: number
   motionEffects: boolean
   steeringSensitivity: number
