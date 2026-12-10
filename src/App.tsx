@@ -35,16 +35,29 @@ export default function App() {
 
   useEffect(() => {
     const keyMap: Record<string, 'accelerate' | 'brake' | 'left' | 'right'> = { ArrowUp: 'accelerate', ArrowDown: 'brake', ArrowLeft: 'left', ArrowRight: 'right' }
+    const tapped = { accelerate: -1000, brake: -1000 }
     const onKey = (active: boolean) => (event: KeyboardEvent) => {
       const input = keyMap[event.key]
       if (!input || screen !== 'playing') return
       if (active && (useGameStore.getState().status !== 'riding' || (event.target instanceof Element && event.target.closest('.feature-panel')))) return
       event.preventDefault()
-      useGameStore.getState().setInput(input, active)
+      const game = useGameStore.getState()
+      if (active && !event.repeat && (input === 'accelerate' || input === 'brake')) {
+        if (event.timeStamp - tapped[input] < 310) {
+          game.liftWheel(input === 'accelerate' ? 'front' : 'rear')
+          tapped[input] = -1000
+        } else {
+          tapped[input] = event.timeStamp
+        }
+      }
+      game.setInput(input, active)
     }
     const down = onKey(true)
     const up = onKey(false)
-    const clear = () => useGameStore.getState().clearInputs()
+    const clear = () => {
+      useGameStore.getState().clearInputs()
+      tapped.accelerate = tapped.brake = -1000
+    }
     window.addEventListener('keydown', down, { passive: false })
     window.addEventListener('keyup', up, { passive: false })
     window.addEventListener('blur', clear)

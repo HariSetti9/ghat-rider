@@ -8,6 +8,7 @@ const presets: { id: Weather; title: string; detail: string; photos?: string[] }
   { id: 'sunset', title: 'Golden hour', detail: 'Amber light, pink clouds and long shadows', photos: ['sunset'] },
   { id: 'snow', title: 'Alpine snow', detail: 'Snowbanks, falling snow and slippery asphalt', photos: ['snow', 'peaks'] },
   { id: 'rain', title: 'Mountain rain', detail: 'Heavy clouds, rain and reduced grip' },
+  { id: 'aurora', title: 'Aurora night', detail: 'Green, teal and violet light over the falls' },
   { id: 'night', title: 'After dark', detail: 'Moonlight and a bicycle headlamp' },
 ]
 

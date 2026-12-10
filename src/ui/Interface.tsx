@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { useGameStore } from '../store/useGameStore'
-import { bikes, finishProgress, ROUTE_KM, trackSamples } from '../game/track'
+import { bikes, ROUTE_KM, switchbacks, trackLength } from '../game/track'
 import { useFriends } from '../game/friends'
 import { FriendRoom, inviteFromLocation } from './FriendRoom'
 import { RideMusic } from './RideMusic'
 import { WeatherPanel } from './WeatherPanel'
+import { RouteMap, upcomingHairpin } from './RouteMap'
 import type { BikeId, Quality, TyreId } from '../types'
 
 const mountains = [
@@ -18,7 +19,7 @@ function Brand() {
   return <div className="brand"><span className="brand-mark" /> <span>GHAT RIDER</span></div>
 }
 
-type Panel = 'music' | 'friends' | 'weather'
+type Panel = 'music' | 'friends' | 'weather' | 'map'
 
 function MenuScreen({ openPanel }: { openPanel: (panel: Panel) => void }) {
   const setScreen = useGameStore((s) => s.setScreen)
@@ -137,29 +138,28 @@ function HowToScreen() {
   )
 }
 
-function minimap(samples: typeof trackSamples) {
-  const xs = samples.map((point) => point.x)
-  const zs = samples.map((point) => point.z)
-  const minimumX = Math.min(...xs)
-  const minimumZ = Math.min(...zs)
-  const width = Math.max(...xs) - minimumX
-  const scale = Math.min(48 / width, 94 / (Math.max(...zs) - minimumZ))
-  const center = (60 - width * scale) / 2
-  const coordinates = samples.map((point) => [center + (point.x - minimumX) * scale, 6 + (point.z - minimumZ) * scale])
-  const path = coordinates.filter((_, index) => index % 4 === 0 || index === coordinates.length - 1)
-    .map(([x, y], index) => `${index === 0 ? 'M' : 'L'}${x.toFixed(2)} ${y.toFixed(2)}`).join(' ')
-  return { path, coordinates }
-}
-
-const descentMap = minimap(trackSamples.slice(0, Math.round(finishProgress * (trackSamples.length - 1)) + 1))
-const circuitMap = minimap(trackSamples)
-
-function RouteIndicator({ progress, endless }: { progress: number; endless: boolean }) {
-  const { coordinates, path } = endless ? circuitMap : descentMap
-  const [x, y] = coordinates[Math.round((coordinates.length - 1) * progress)]
-  return <svg className="route-map" viewBox="0 0 60 106" role="img" aria-label="Route progress">
-    <path d={path} /><circle cx={x} cy={y} r="3.7" />
-  </svg>
+function MapPanel({ onClose }: { onClose: () => void }) {
+  const endless = useGameStore((s) => s.endless)
+  const progress = useGameStore((s) => s.telemetry.progress)
+  const close = useRef<HTMLButtonElement>(null)
+  useEffect(() => { close.current?.focus() }, [])
+  return <div className="feature-overlay">
+    <section className="feature-panel map-panel" role="dialog" aria-modal="true" aria-labelledby="map-title"
+      onKeyDown={(event) => { if (event.key === 'Escape') onClose() }}>
+      <header><h2 id="map-title">{endless ? 'Araku circuit' : 'Araku descent'}</h2>
+        <button ref={close} onClick={onClose}>Back to ride</button></header>
+      <div className="map-overview">
+        <RouteMap progress={progress} endless={endless} />
+        <div><h3>Waterfall switchbacks</h3>
+          <p>{(endless ? trackLength / 1000 : ROUTE_KM).toFixed(2)} km · Contours show elevation</p>
+          <ol>{switchbacks.map(({ progress: corner, turn }) =>
+            <li key={corner}>{(corner * trackLength / 1000).toFixed(2)} km · {turn} hairpin</li>
+          )}</ol>
+          <p>Amber shows your position. Teal dots show friends on the circuit.</p>
+        </div>
+      </div>
+    </section>
+  </div>
 }
 
 function FullscreenButton() {
@@ -179,12 +179,38 @@ function HUD({ openPanel }: { openPanel: (panel: Panel) => void }) {
   const toggleCamera = useGameStore((s) => s.toggleCamera)
   const pause = useGameStore((s) => s.pause)
   const setScreen = useGameStore((s) => s.setScreen)
+  const liftWheel = useGameStore((s) => s.liftWheel)
   const [cinematic, setCinematic] = useState(false)
+  const warning = upcomingHairpin(telemetry.progress, endless)
+  const cameraLabel = { first: 'RIDER', third: 'CHASE', phone: 'PHONE' }[cameraMode]
   return (
     <div className={cinematic ? 'hud cinematic' : 'hud'}>
-      <div className="hud-top"><Brand /><div className="hud-controls"><button onClick={toggleCamera}>{cameraMode === 'first' ? 'CAM: RIDER' : 'CAM: CHASE'}</button><button onClick={() => openPanel('music')}>MUSIC</button>{endless && <button onClick={() => openPanel('friends')}>{roomActive ? `RIDERS ${riderCount + 1}` : 'FRIENDS'}</button>}<button onClick={() => { pause(); setScreen('settings') }}>SETTINGS</button><FullscreenButton /><button onClick={pause}>PAUSE</button></div></div>
-      {!cinematic && <><div className="speed-cluster"><span className="speed-value">{Math.round(telemetry.speed)}</span><div><b>KM/H</b><small>{telemetry.gradient >= 0 ? 'DESCENT' : 'CLIMB'} {Math.abs(telemetry.gradient).toFixed(1)}%</small></div></div><div className="progress-cluster"><RouteIndicator progress={telemetry.progress} endless={endless} /><div><span>{endless ? "ENDLESS RIDE" : "ARAKU VALLEY"}</span><b>{(endless ? telemetry.distance : telemetry.remaining).toFixed(2)} KM</b><small>{endless ? `LAP ${telemetry.lap}` : `CHECKPOINT ${telemetry.checkpoint + 1} / 5`}</small></div></div><div className="ride-progress"><i style={{ width: `${telemetry.progress * 100}%` }} /></div></>}
-      <button className="cinematic-toggle" onClick={() => setCinematic((v) => !v)}>{cinematic ? 'SHOW HUD' : 'CINEMATIC'}</button>
+      <div className="hud-top"><Brand /><div className="hud-controls">
+        <button onClick={toggleCamera} title="Cycle Rider, Chase, and Phone views">CAM: {cameraLabel}</button>
+        <button onClick={() => openPanel('music')}>MUSIC</button>
+        {endless && <button onClick={() => openPanel('friends')}>{roomActive ? `RIDERS ${riderCount + 1}` : 'FRIENDS'}</button>}
+        <button onClick={() => { pause(); setScreen('settings') }}>SETTINGS</button><FullscreenButton /><button onClick={pause}>PAUSE</button>
+      </div></div>
+      {!cinematic && <>
+        <div className="speed-cluster"><span className="speed-value">{Math.round(telemetry.speed)}</span>
+          <div><b>KM/H</b><small>{telemetry.gradient >= 0 ? 'DESCENT' : 'CLIMB'} {Math.abs(telemetry.gradient).toFixed(1)}%</small></div>
+        </div>
+        <button className="progress-cluster route-widget" onClick={() => openPanel('map')} aria-label="Open route map">
+          <RouteMap progress={telemetry.progress} endless={endless} />
+          <span className="route-widget-text">
+            <span>{endless ? 'ENDLESS RIDE' : 'ARAKU VALLEY'}</span>
+            <b>{(endless ? telemetry.distance : telemetry.remaining).toFixed(2)} KM</b>
+            <small>{endless ? `LAP ${telemetry.lap}` : `CHECKPOINT ${telemetry.checkpoint + 1} / 5`}</small>
+          </span>
+        </button>
+        {warning && <div className="hairpin-warning">{warning.turn} hairpin <b>{warning.metres} m</b> · {warning.speed} km/h</div>}
+        <div className="ride-progress"><i style={{ width: `${telemetry.progress * 100}%` }} /></div>
+        <div className="lift-controls" aria-label="Wheel lifts">
+          <button data-lift-active={telemetry.lift > 0.09} onClick={() => liftWheel('front')} title="Double-tap Up at riding speed">Front lift</button>
+          <button data-lift-active={telemetry.lift < -0.09} onClick={() => liftWheel('rear')} title="Double-tap Down at riding speed">Rear lift</button>
+        </div>
+      </>}
+      {cameraMode !== 'phone' && <button className="cinematic-toggle" onClick={() => setCinematic((v) => !v)}>{cinematic ? 'SHOW HUD' : 'CINEMATIC'}</button>}
     </div>
   )
 }
@@ -250,8 +276,9 @@ export function Interface() {
         <div className="rotate-device"><span>ROTATE TO LANDSCAPE</span><small>GHAT RIDER is designed for a wide view.</small></div>
       </>}
     </div>
-    <RideMusic open={panel === 'music'} onClose={closePanel} />
+    <RideMusic open={panel === 'music'} blocked={panel !== null && panel !== 'music'} onClose={closePanel} />
     {panel === 'friends' && <FriendRoom onClose={closePanel} />}
     {panel === 'weather' && <WeatherPanel onClose={closePanel} />}
+    {panel === 'map' && <MapPanel onClose={closePanel} />}
   </div>
 }

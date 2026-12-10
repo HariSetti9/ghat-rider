@@ -4,7 +4,7 @@ import { useGameStore } from '../store/useGameStore'
 import { localRider, roomStart } from './riderPose'
 
 const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
-const prefix = 'ghat-rider-v3-'
+const prefix = 'ghat-rider-v4-'
 export const ROOM_CAPACITY = 4
 type Phase = 'idle' | 'connecting' | 'hosting' | 'joined' | 'error'
 export type NetworkPose = typeof localRider
@@ -67,6 +67,7 @@ function readPose(value: unknown): NetworkPose | null {
   return {
     progress, offset: limit(offset, 38), speed: Math.max(0, limit(speed, 30)),
     heading: limit(heading, 1.5), steer: limit(steer, 1), lean: limit(lean, 0.9), fall: limit(fall, 1.5),
+    lift: limit(pose.lift, 0.65), landing: Math.max(0, limit(pose.landing, 0.8)),
     pedal: pose.pedal === true, brake: pose.brake === true,
   }
 }

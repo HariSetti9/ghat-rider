@@ -1,101 +1,175 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { readMusicLink, type MusicLink } from './musicLink'
+import { phoneMount } from '../game/riderPose'
+import { useGameStore } from '../store/useGameStore'
+import { readMusicLink, type Embed } from './musicLink'
+import { YouTubeScreen, type VideoPosition } from './YouTubeScreen'
 
-export function RideMusic({ open, onClose }: { open: boolean; onClose: () => void }) {
+type Track = { title: string; source: string; embed?: Embed }
+
+export function RideMusic({ open, blocked, onClose }: { open: boolean; blocked: boolean; onClose: () => void }) {
   const player = useRef<HTMLAudioElement>(null)
-  const objectUrl = useRef<string | null>(null)
-  const request = useRef(0)
-  const [track, setTrack] = useState('')
+  const localUrls = useRef(new Set<string>())
+  const videoPositions = useRef(new Map<Track, VideoPosition>())
+  const [queue, setQueue] = useState<Track[]>([])
+  const [index, setIndex] = useState(0)
   const [url, setUrl] = useState('')
   const [message, setMessage] = useState('')
-  const [stream, setStream] = useState<Extract<MusicLink, { embed: unknown }>['embed'] | null>(null)
+  const [repeat, setRepeat] = useState(false)
+  const [pageVisible, setPageVisible] = useState(!document.hidden)
   const close = useRef<HTMLButtonElement>(null)
-  useEffect(() => { if (open) close.current?.focus() }, [open])
-  useEffect(() => () => { if (objectUrl.current) URL.revokeObjectURL(objectUrl.current) }, [])
+  const screen = useGameStore((state) => state.screen)
+  const status = useGameStore((state) => state.status)
+  const camera = useGameStore((state) => state.cameraMode)
+  const track = queue[index]
+  const stream = track?.embed
+  const mounted = screen === 'playing' && status === 'riding' && camera === 'phone' && !blocked
+  const showEmbed = (open || mounted) && pageVisible && Boolean(stream)
 
-  function loadTrack(source: string, title: string, isLocal = false) {
+  useEffect(() => { if (open) close.current?.focus() }, [open])
+  useEffect(() => {
+    const sources = localUrls.current
+    const onVisibility = () => setPageVisible(!document.hidden)
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility)
+      sources.forEach((source) => URL.revokeObjectURL(source))
+      sources.clear()
+    }
+  }, [])
+
+  useEffect(() => {
     const audio = player.current
     if (!audio) return
     audio.pause()
-    setStream(null)
-    if (objectUrl.current) URL.revokeObjectURL(objectUrl.current)
-    objectUrl.current = isLocal ? source : null
-    const id = ++request.current
-    setTrack(title)
-    setMessage('')
-    audio.src = source
+    if (!track || track.embed) {
+      audio.removeAttribute('src')
+      audio.load()
+      return
+    }
+    let active = true
+    audio.src = track.source
     void audio.play().catch((error: DOMException) => {
-      if (id !== request.current || error.name === 'AbortError') return
+      if (!active || error.name === 'AbortError') return
       setMessage(error.name === 'NotAllowedError'
-        ? 'Press Play on the audio player to start listening.'
-        : 'This audio could not be played. Try a supported file or a direct HTTPS audio link.')
+        ? 'Press Play to start this track.'
+        : 'This audio could not be played. Try a supported file or a direct audio URL.')
     })
+    return () => { active = false }
+  }, [track])
+
+  function addTracks(tracks: Track[]) {
+    if (!tracks.length) return
+    setQueue((existing) => [...existing, ...tracks])
+    setMessage(tracks.length === 1 ? `${tracks[0].title} added.` : `${tracks.length} tracks added.`)
   }
 
-  function useLink(event: FormEvent) {
+  function select(next: number) {
+    setIndex(next)
+    setMessage('')
+  }
+
+  function addLink(event: FormEvent) {
     event.preventDefault()
     const result = readMusicLink(url)
     if ('error' in result) {
       setMessage(result.error)
-    } else if ('audio' in result) {
-      loadTrack(result.audio.href, result.audio.hostname)
-    } else {
-      clearTrack()
-      setStream(result.embed)
+      return
     }
+    if ('embed' in result) {
+      const { embed } = result
+      addTracks([{ title: `${embed.service} ${embed.kind}`, source: embed.source, embed }])
+    } else {
+      const path = result.audio.pathname.split('/').pop()
+      let title = result.audio.hostname
+      if (path) {
+        try { title = decodeURIComponent(path) } catch { title = path }
+      }
+      addTracks([{ source: result.audio.href, title }])
+    }
+    setUrl('')
   }
 
-  function clearTrack() {
-    request.current++
-    const audio = player.current
-    audio?.pause()
-    audio?.removeAttribute('src')
-    audio?.load()
-    if (objectUrl.current) URL.revokeObjectURL(objectUrl.current)
-    objectUrl.current = null
-    setTrack('')
+  function clearQueue() {
+    player.current?.pause()
+    player.current?.removeAttribute('src')
+    player.current?.load()
+    localUrls.current.forEach((source) => URL.revokeObjectURL(source))
+    localUrls.current.clear()
+    videoPositions.current.clear()
+    setQueue([])
+    setIndex(0)
     setMessage('')
   }
 
+  const previous = index > 0 ? () => select(index - 1) : undefined
+  const next = index + 1 < queue.length ? () => select(index + 1) : undefined
   return <>
     <div className={stream ? 'feature-overlay music-overlay with-stream' : 'feature-overlay music-overlay'} hidden={!open}>
-    <section className="feature-panel" role="dialog" aria-modal="true" aria-labelledby="music-title" onKeyDown={(event) => {
-      if (event.key === 'Escape') onClose()
-    }}>
-      <header><h2 id="music-title">Ride music</h2><button ref={close} onClick={onClose}>Back to game</button></header>
-      <p>Play music alongside the ride. Files from your device stay in your browser.</p>
-      <label className="feature-label">Audio file from your device
-        <input type="file" accept="audio/*,.mp3,.m4a,.wav,.ogg,.flac" onChange={(event) => {
-          const file = event.currentTarget.files?.[0]
-          if (file) loadTrack(URL.createObjectURL(file), file.name, true)
-          event.currentTarget.value = ''
-        }} />
-      </label>
-      <form onSubmit={useLink}>
-        <label className="feature-label">YouTube, Spotify, or audio link
-          <input type="url" inputMode="url" placeholder="Paste a video, playlist, or audio URL" value={url} onChange={(event) => setUrl(event.target.value)} required />
+      <section className="feature-panel" role="dialog" aria-modal="true" aria-labelledby="music-title" onKeyDown={(event) => {
+        if (event.key === 'Escape') onClose()
+      }}>
+        <header><h2 id="music-title">Ride music</h2><button ref={close} onClick={onClose}>Back to game</button></header>
+        <label className="feature-label">Audio files from your device
+          <input type="file" multiple accept="audio/*,.mp3,.m4a,.wav,.ogg,.flac" onChange={(event) => {
+            const tracks = Array.from(event.currentTarget.files ?? [], (file) => {
+              const source = URL.createObjectURL(file)
+              localUrls.current.add(source)
+              return { source, title: file.name }
+            })
+            addTracks(tracks)
+            event.currentTarget.value = ''
+          }} />
         </label>
-        <button type="submit">Load link</button>
-      </form>
-      <p>Use the player’s Play button for YouTube or Spotify. If a source restricts embedded playback, open it in its own app.</p>
-      <div className="music-transport" hidden={!track}>
-        <b>{track}</b>
-        <audio ref={player} controls preload="metadata" onError={() => {
-          if (player.current?.getAttribute('src')) setMessage('The audio source is unavailable or uses an unsupported format.')
-        }} />
-        <label><input type="checkbox" onChange={(event) => { if (player.current) player.current.loop = event.target.checked }} /> Repeat track</label>
-        <button onClick={clearTrack}>Clear track</button>
-      </div>
-      {message && <p className="feature-message" role="status">{message}</p>}
-    </section>
+        <form onSubmit={addLink}>
+          <label className="feature-label">YouTube, Spotify, or audio link
+            <input type="url" inputMode="url" placeholder="Paste a video, playlist, or audio URL" value={url} onChange={(event) => setUrl(event.target.value)} required />
+          </label>
+          <button type="submit">Add link</button>
+        </form>
+        <p>Audio files and direct streams play in any camera. Embedded players are available in the handlebar Phone camera.</p>
+        {queue.length > 0 && <div className="music-transport">
+          <label className="feature-label">Play queue
+            <select value={index} onChange={(event) => select(Number(event.target.value))}>
+              {queue.map((item, i) => <option value={i} key={i}>{i + 1}. {item.title}</option>)}
+            </select>
+          </label>
+          <div className="feature-actions">
+            <button onClick={previous} disabled={!previous}>Previous source</button>
+            <button onClick={next} disabled={!next}>Next source</button>
+            <button onClick={clearQueue}>Clear queue</button>
+          </div>
+          {stream && screen === 'playing' && <button className="feature-primary" onClick={() => {
+            useGameStore.getState().setCamera('phone')
+            onClose()
+          }}>View on handlebars</button>}
+          {track && !stream && <label className="music-repeat"><input type="checkbox" checked={repeat} onChange={(event) => setRepeat(event.target.checked)} /> Repeat track</label>}
+        </div>}
+        <audio ref={player} className="music-audio" hidden={!track || Boolean(stream)} controls preload="metadata"
+          loop={repeat} onEnded={next} onError={() => {
+            if (player.current?.getAttribute('src')) setMessage('The audio source is unavailable or uses an unsupported format.')
+          }} />
+        {message && <p className="feature-message" role="status">{message}</p>}
+      </section>
     </div>
-    {stream && <aside className={open ? 'stream-player stream-configuring' : 'stream-player'} aria-label={`${stream.service} player`}>
-      <div className="stream-toolbar">
-        <a href={stream.original} target="_blank" rel="noopener noreferrer">Open in {stream.service}</a>
-        <button onClick={() => setStream(null)}>Close player</button>
-      </div>
-      <iframe src={stream.source} title={`${stream.service} ${stream.kind} player`}
-        referrerPolicy="strict-origin-when-cross-origin" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowFullScreen />
-    </aside>}
+    {showEmbed && track && stream && (
+      <aside className={open ? 'handlebar-player phone-configuring' : 'handlebar-player phone-mounted'}
+        aria-label={`${stream.service} on handlebar phone`}
+        ref={(element) => { phoneMount.element = !open ? element : null }}>
+        <div className="phone-title"><span>{stream.service}</span><button onClick={() => {
+          if (open) return clearQueue()
+          useGameStore.getState().setCamera('first')
+        }}>{open ? 'Clear music' : 'Close phone'}</button></div>
+        {stream.service === 'YouTube' ? <YouTubeScreen key={index}
+          source={stream.source} playlist={stream.kind === 'playlist'} position={videoPositions.current.get(track)}
+          onPosition={(position) => videoPositions.current.set(track, position)}
+          onPreviousSource={previous} onNextSource={next} />
+          : <div className="phone-embed">
+            <iframe src={stream.source} title={`Spotify ${stream.kind} player`} allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowFullScreen />
+          </div>}
+      </aside>
+    )}
+    {mounted && !stream && <div className="handlebar-player phone-mounted phone-empty" ref={(element) => { phoneMount.element = element }}>
+      <span>HANDLEBAR PHONE</span><small>{track ? track.title : 'Press MUSIC to load a video or playlist'}</small>
+    </div>}
   </>
 }

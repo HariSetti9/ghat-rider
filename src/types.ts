@@ -1,7 +1,8 @@
 export type Screen = 'menu' | 'mountains' | 'garage' | 'settings' | 'playing' | 'howto'
 export type GameStatus = 'idle' | 'riding' | 'paused' | 'crashed' | 'complete'
-export type CameraMode = 'first' | 'third'
-export type Weather = 'clear' | 'fog' | 'rain' | 'sunset' | 'night' | 'snow'
+export type CameraMode = 'first' | 'third' | 'phone'
+export type Weather = 'clear' | 'fog' | 'rain' | 'sunset' | 'night' | 'snow' | 'aurora'
+export type WheelLift = 'front' | 'rear'
 export type BikeId = 'downhill' | 'trail' | 'road'
 export type TyreId = 'all-terrain' | 'grip' | 'road'
 export type Quality = 'low' | 'medium' | 'high' | 'ultra'
@@ -40,4 +41,5 @@ export interface Telemetry {
   lean: number
   lap: number
   peakSpeed: number
+  lift: number
 }

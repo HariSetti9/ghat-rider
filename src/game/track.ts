@@ -5,8 +5,10 @@ export const ROAD_HALF_WIDTH = 5.8
 
 const points = [
   [0, 108, 80], [20, 105, 10], [74, 99, -72], [132, 91, -156],
-  [94, 83, -244], [15, 76, -310], [-92, 68, -382], [-142, 61, -470],
-  [-78, 54, -548], [36, 49, -610], [138, 43, -692], [122, 38, -780],
+  [167, 87, -186], [158, 83, -211], [85, 78, -241], [63, 75, -262],
+  [86, 72, -282], [150, 68, -274], [190, 64, -286], [192, 61, -313],
+  [153, 58, -340], [57, 54, -354], [-30, 49, -365], [-92, 45, -382], [-142, 41, -470],
+  [-78, 39, -548], [36, 37, -610], [138, 35, -692], [122, 33, -780],
   [38, 34, -838], [-72, 29, -905], [-146, 24, -1000], [-94, 20, -1084],
   [18, 16, -1148], [120, 11, -1235], [90, 7, -1330], [5, 3, -1415],
   [-12, 5, -1510], [85, 11, -1585], [245, 22, -1540], [321, 35, -1380],
@@ -20,12 +22,26 @@ export const trackCurve = new THREE.CatmullRomCurve3(
 trackCurve.arcLengthDivisions = 3000
 export const trackLength = trackCurve.getLength()
 export const trackSamples = Array.from({ length: 961 }, (_, i) => trackCurve.getPointAt(i / 960))
-const finishPoint = new THREE.Vector3(...points[19])
-export const finishProgress = trackSamples.reduce((best, point, i) =>
-  point.distanceToSquared(finishPoint) < trackSamples[best].distanceToSquared(finishPoint) ? i : best, 0) / 960
+function progressAt(x: number, z: number) {
+  let distance = Infinity
+  let best = 0
+  trackSamples.forEach((point, i) => {
+    const distanceSquared = (point.x - x) ** 2 + (point.z - z) ** 2
+    if (distanceSquared < distance) {
+      best = i
+      distance = distanceSquared
+    }
+  })
+  return best / (trackSamples.length - 1)
+}
+export const finishProgress = progressAt(5, -1415)
 export const ROUTE_KM = finishProgress * trackLength / 1000
 export const START_PROGRESS = 1.5 / trackLength
-export const SHAPES: Record<string, number> = { downhill: 1.18, trail: 1, road: 0.65 }
+export const switchbacks = [
+  { progress: progressAt(165, -186), turn: 'left', speed: 28 },
+  { progress: progressAt(65, -262), turn: 'right', speed: 21 },
+  { progress: progressAt(189, -290), turn: 'left', speed: 29 },
+] as const
 
 export const bikes: Record<string, BikeSpec> = {
   downhill: { id: 'downhill', name: 'Downhill Pro', role: 'Maximum control', mass: 17.8, pedalForce: 5.4, braking: 9.4, grip: 1.08, stability: 1.18, maxSpeed: 20.5 },
@@ -50,6 +66,24 @@ export function roadFrame(progress: number) {
   const tangent = trackCurve.getTangentAt(p).normalize()
   const side = new THREE.Vector3(tangent.z, 0, -tangent.x).normalize()
   return { point, tangent, side }
+}
+
+export function roadCamber(progress: number) {
+  const cell = wrapProgress(progress) * camber.length
+  const i = Math.floor(cell)
+  return THREE.MathUtils.lerp(camber[i], camber[(i + 1) % camber.length], cell - i)
+}
+
+const camber = Array.from({ length: 961 }, (_, index) => {
+  const t = index / 961
+  const a = roadFrame(t - 5 / trackLength).tangent
+  const b = roadFrame(t + 5 / trackLength).tangent
+  return THREE.MathUtils.clamp((a.z * b.x - a.x * b.z) * 0.28, -0.071, 0.071)
+})
+
+export function asphaltHeight(base: number, offset: number, bank: number) {
+  const across = THREE.MathUtils.clamp(offset, -ROAD_HALF_WIDTH, ROAD_HALF_WIDTH)
+  return base + bank * across - 0.11 * (Math.abs(across) / ROAD_HALF_WIDTH) ** 1.55
 }
 
 const gridSize = 140
@@ -97,13 +131,21 @@ export function terrainHeightAt(x: number, z: number) {
     + ridge(xx, z, -332, -1280, 190, 275, 260)
   const eastern = ridge(xx, z, 570, -380, 180, 285, 271)
     + ridge(xx, z, 725, -980, 235, 365, 438)
+  const cliffs = ridge(x, z, 282, -227, 82, 119, 173)
+    + ridge(x, z, -315, -470, 103, 103, 125)
+    + ridge(x, z, 497, -1120, 115, 142, 143)
   const horizon = ridge(xx, z, -125, -1900, 220, 235, 325)
     + ridge(xx, z, 390, -2080, 245, 270, 497)
-  const roughness = Math.sin(x * 0.031 + z * 0.018) * 8
-    + Math.cos(x * 0.062 - z * 0.033) * 4
+  const roughness = Math.sin(x * 0.031 + z * 0.018) * 10
+    + Math.cos(x * 0.062 - z * 0.033) * 7
     + Math.sin(x * 0.11 + z * 0.10) * 1.5
-  const mountain = -44 + western + eastern + horizon + roughness
-  return THREE.MathUtils.lerp(height - 0.62, mountain, THREE.MathUtils.smoothstep(distance, 12, 104))
+  const mountain = -44 + western + eastern + horizon + cliffs + roughness
+  return THREE.MathUtils.lerp(height - 1.05, mountain, THREE.MathUtils.smoothstep(distance, 13, 97))
 }
 
-export const railZones: [number, number, number][] = [[0.025, 0.069, 1], [0.20, 0.248, -1], [0.32, 0.365, 1], [0.43, 0.46, -1], [0.68, 0.74, -1]]
+export const railZones: [number, number, number][] = [
+  [0.025, 0.049, 1], [progressAt(156, -177), progressAt(105, -234), -1],
+  [progressAt(86, -240), progressAt(99, -282), 1],
+  [progressAt(166, -279), progressAt(162, -335), -1],
+  [0.20, 0.248, -1], [0.32, 0.365, 1], [0.43, 0.46, -1], [0.68, 0.74, -1],
+]

@@ -3,14 +3,14 @@ import { useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { useGameStore } from '../store/useGameStore'
 import { BikeModel, type BikeMotion } from './BikeModel'
-import { angleDelta, groundHeight } from './dynamics'
+import { angleDelta, contactOffset, groundHeight } from './dynamics'
 import { remoteRiders, useFriends } from './friends'
 import { roadFrame, yawOf } from './track'
 
 function Friend({ id, color }: { id: string; color: string }) {
   const group = useRef<THREE.Group>(null)
   const memo = useMemo(() => new THREE.Vector3(), [])
-  const motion = useRef<BikeMotion>({ speed: 0, steer: 0, lean: 0, pedal: false, brake: false })
+  const motion = useRef<BikeMotion>({ speed: 0, steer: 0, lean: 0, pedal: false, brake: false, lift: 0, landing: 0 })
   useFrame((_, dt) => {
     if (!group.current) return
     const pose = remoteRiders.get(id)?.pose
@@ -20,17 +20,20 @@ function Friend({ id, color }: { id: string; color: string }) {
     }
     const frame = roadFrame(pose.progress)
     memo.copy(frame.point).addScaledVector(frame.side, pose.offset)
-    memo.y = groundHeight(pose.progress, pose.offset)
+    memo.y = groundHeight(pose.progress, pose.offset) + contactOffset(pose.lift)
     const blend = !group.current.visible || group.current.position.distanceToSquared(memo) > 160 ? 1 : 1 - Math.exp(-12 * dt)
     group.current.position.lerp(memo, blend)
     const rotation = group.current.rotation
     const yaw = yawOf(frame.tangent) + pose.heading
-    rotation.set(Math.asin(frame.tangent.y), rotation.y + angleDelta(yaw, rotation.y) * blend,
+    rotation.set(THREE.MathUtils.lerp(rotation.x, Math.asin(frame.tangent.y) + pose.lift + pose.fall * 0.2, blend),
+      rotation.y + angleDelta(yaw, rotation.y) * blend,
       THREE.MathUtils.lerp(rotation.z, pose.fall || pose.lean, blend), 'YXZ')
     group.current.visible = true
     motion.current = pose
   })
-  return <group ref={group} visible={false}><BikeModel color={color} jersey={color} tyre="all-terrain" motion={motion} /></group>
+  return <group ref={group} name="Friend bicycle" visible={false}>
+    <BikeModel color={color} jersey={color} tyre="all-terrain" motion={motion} />
+  </group>
 }
 
 export function FriendRiders() {
