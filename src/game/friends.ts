@@ -1,5 +1,6 @@
 import type { DataConnection, Peer } from 'peerjs'
 import { create } from 'zustand'
+import type { BikeId } from '../types'
 import { useGameStore } from '../store/useGameStore'
 import { localRider, roomStart } from './riderPose'
 
@@ -8,9 +9,9 @@ const prefix = 'ghat-rider-v4-'
 export const ROOM_CAPACITY = 4
 type Phase = 'idle' | 'connecting' | 'hosting' | 'joined' | 'error'
 export type NetworkPose = typeof localRider
-export interface RiderSnapshot { id: string; name: string; color: string; pose: NetworkPose | null }
+export interface RiderSnapshot { id: string; name: string; color: string; bikeId: BikeId; pose: NetworkPose | null }
 
-export const useFriends = create<{ phase: Phase; code: string; issue: string; riders: Pick<RiderSnapshot, 'id' | 'name' | 'color'>[] }>(() => ({
+export const useFriends = create<{ phase: Phase; code: string; issue: string; riders: Pick<RiderSnapshot, 'id' | 'name' | 'color' | 'bikeId'>[] }>(() => ({
   phase: 'idle', code: '', issue: '', riders: [],
 }))
 export const remoteRiders = new Map<string, RiderSnapshot>()
@@ -34,8 +35,8 @@ function setRoster(riders: RiderSnapshot[]) {
   for (const rider of riders) remoteRiders.set(rider.id, rider)
   const current = useFriends.getState().riders
   if (current.length !== riders.length || riders.some((rider, i) =>
-    current[i]?.id !== rider.id || current[i].name !== rider.name || current[i].color !== rider.color)) {
-    useFriends.setState({ riders: riders.map(({ id, name, color }) => ({ id, name, color })) })
+    current[i]?.id !== rider.id || current[i].name !== rider.name || current[i].color !== rider.color || current[i].bikeId !== rider.bikeId)) {
+    useFriends.setState({ riders: riders.map(({ id, name, color, bikeId }) => ({ id, name, color, bikeId })) })
   }
 }
 
@@ -58,6 +59,10 @@ function sanitizeName(value: unknown) {
   return typeof value === 'string' ? value.trim().slice(0, 18) || 'Rider' : 'Rider'
 }
 
+function sanitizeBike(value: unknown): BikeId {
+  return value === 'downhill' || value === 'trail' || value === 'road' || value === 'gravel' || value === 'classic' ? value : 'trail'
+}
+
 function readPose(value: unknown): NetworkPose | null {
   if (!value || typeof value !== 'object') return null
   const pose = value as Partial<NetworkPose>
@@ -74,8 +79,8 @@ function readPose(value: unknown): NetworkPose | null {
 }
 
 function localSnapshot(color: string) {
-  const { screen, endless } = useGameStore.getState()
-  return { id: peer?.id ?? '', name, color, pose: screen === 'playing' && endless ? { ...localRider } : null }
+  const { screen, endless, selectedBike } = useGameStore.getState()
+  return { id: peer?.id ?? '', name, color, bikeId: selectedBike, pose: screen === 'playing' && endless ? { ...localRider } : null }
 }
 
 function send(channel: DataConnection, payload: object) {
@@ -134,10 +139,10 @@ function acceptGuest(channel: DataConnection, generation: number) {
   channel.on('error', removed)
   channel.on('data', (data: unknown) => {
     if (generation !== stage || !data || typeof data !== 'object') return
-    const message = data as { kind?: string; name?: unknown; pose?: unknown }
+    const message = data as { kind?: string; name?: unknown; bikeId?: unknown; pose?: unknown }
     if (message.kind !== 'pose') return
     clearTimeout(handshake)
-    guests.set(id, { rider: { id, color, name: sanitizeName(message.name), pose: readPose(message.pose) }, seen: Date.now() })
+    guests.set(id, { rider: { id, color, bikeId: sanitizeBike(message.bikeId), name: sanitizeName(message.name), pose: readPose(message.pose) }, seen: Date.now() })
   })
 }
 
@@ -168,7 +173,7 @@ function connectGuest(client: Peer, room: string, generation: number) {
     clearTimeout(timeout)
     useFriends.setState({ phase: 'joined' })
     setRoster(riders.filter((rider) => rider && typeof rider.id === 'string' && rider.id !== client.id)
-      .map((rider) => ({ id: rider.id.slice(0, 100), name: sanitizeName(rider.name),
+      .map((rider) => ({ id: rider.id.slice(0, 100), name: sanitizeName(rider.name), bikeId: sanitizeBike(rider.bikeId),
         color: palette.includes(rider.color) ? rider.color : palette[1], pose: readPose(rider.pose) })))
   })
   connection.on('close', () => { if (generation === stage) leaveRoom('The host closed the room.') })
