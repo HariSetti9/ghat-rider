@@ -144,8 +144,8 @@ export function BicycleController() {
     const shake = store.settings.motionEffects ? store.settings.cameraShake : 0
     const bump = Math.sin(state.clock.elapsedTime * 32) * shake * Math.min(0.013, current.speed * 0.001)
     if (cameraMode === 'first') {
-      cameraPosition.copy(ridePosition).addScaledVector(headingVector, -0.24)
-      cameraPosition.y += 1.59 + bump - fallTilt * 0.59
+      cameraPosition.copy(ridePosition).addScaledVector(headingVector, -0.49)
+      cameraPosition.y += 1.47 + bump - fallTilt * 0.59
       lookTarget.copy(cameraPosition).addScaledVector(headingVector, 15)
       lookTarget.y += smoothPitch.current * 13 - 1.0 - fallTilt * 0.9
     } else {
