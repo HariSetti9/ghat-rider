@@ -10,6 +10,7 @@ import { FriendRiders } from './FriendRiders'
 
 function CinematicCamera() {
   const screen = useGameStore((s) => s.screen)
+  const route = useGameStore((s) => s.routeId)
   const { camera } = useThree()
   const target = useMemo(() => new THREE.Vector3(), [])
   const desired = useMemo(() => new THREE.Vector3(), [])
@@ -22,11 +23,13 @@ function CinematicCamera() {
     camera.position.lerp(desired, camera.position.distanceToSquared(desired) > 100_000 ? 1 : 0.045)
     camera.lookAt(target)
   })
+  void route
   return null
 }
 
 function GarageCamera() {
   const screen = useGameStore((s) => s.screen)
+  const route = useGameStore((s) => s.routeId)
   const { camera } = useThree()
   const { point } = roadFrame(0.012)
   useEffect(() => {
@@ -34,7 +37,7 @@ function GarageCamera() {
     camera.position.set(point.x + 3.1, point.y + 1.6, point.z + 2.6)
     camera.up.set(0, 1, 0)
     camera.lookAt(point.x, point.y + 1.45, point.z)
-  }, [camera, point.x, point.y, point.z, screen])
+  }, [camera, point.x, point.y, point.z, screen, route])
   if (screen !== 'garage') return null
   const { side } = roadFrame(0.012)
   return <OrbitControls target={[point.x + side.x * 1.45, point.y + 0.63, point.z + side.z * 1.45]} minDistance={1.85} maxDistance={7} maxPolarAngle={1.49} enablePan={false} autoRotate autoRotateSpeed={0.75} />
@@ -66,3 +69,4 @@ export function GameScene({ onReady }: { onReady: () => void }) {
     </Canvas>
   )
 }
+

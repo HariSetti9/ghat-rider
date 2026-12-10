@@ -2,7 +2,7 @@ import { useFrame } from '@react-three/fiber'
 import { useMemo, useRef, type RefObject } from 'react'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import type { TyreId } from '../types'
+import type { BikeId, TyreId } from '../types'
 
 type XYZ = [number, number, number]
 const axis = new THREE.Vector3(0, 1, 0)
@@ -23,6 +23,8 @@ export interface BikeMotion {
   brake: boolean
   lift: number
   landing: number
+  forkCompression: number
+  rearCompression: number
 }
 
 function rod(a: THREE.Vector3, b: THREE.Vector3, radius: number, base = radius, sides = 7) {
@@ -44,9 +46,9 @@ function curvedTube(points: XYZ[], radius: number, segments: number, sides: numb
   return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points.map(v)), segments, radius, sides, false)
 }
 
-function Wheel({ spin, tyre, rear = false }: { spin: RefObject<THREE.Group | null>; tyre: TyreId; rear?: boolean }) {
-  const road = tyre === 'road'
-  const thickness = road ? 0.034 : tyre === 'grip' ? 0.060 : 0.048
+function Wheel({ spin, tyre, bikeId, rear = false }: { spin: RefObject<THREE.Group | null>; tyre: TyreId; bikeId: BikeId; rear?: boolean }) {
+  const road = tyre === 'road' || bikeId === 'road'
+  const thickness = road ? 0.034 : bikeId === 'classic' ? 0.043 : tyre === 'grip' ? 0.060 : bikeId === 'gravel' ? 0.052 : 0.048
   const wheel = useMemo(() => {
     const tubes: Array<[XYZ, XYZ, number]> = []
     const tread: THREE.BufferGeometry[] = []
@@ -112,6 +114,30 @@ const frameWelds: Array<[XYZ, XYZ, number]> = [
   [[-0.115, 0.62, 1.02], [-0.03, 1.31, 0.43], 0.029],
   [[0.115, 0.62, 1.02], [0.03, 1.31, 0.43], 0.029],
 ]
+
+const classicFrameWelds: Array<[XYZ, XYZ, number]> = [
+  [[0, 1.48, -0.77], [0, 1.30, 0.45], 0.058],
+  [[0, 1.48, -0.77], [0, 0.68, 0.13], 0.071],
+  [[0, 0.68, 0.13], [0, 1.30, 0.45], 0.058],
+  [[0, 1.00, -0.50], [0, 1.18, 0.30], 0.052],
+  [[-0.12, 0.62, 1.02], [-0.10, 0.68, 0.13], 0.035],
+  [[0.12, 0.62, 1.02], [0.10, 0.68, 0.13], 0.035],
+  [[-0.115, 0.62, 1.02], [-0.03, 1.25, 0.40], 0.029],
+  [[0.115, 0.62, 1.02], [0.03, 1.25, 0.40], 0.029],
+]
+
+function wheelFenders() {
+  const arches = [1.02, -1.02].map((center) => {
+    const points: XYZ[] = Array.from({ length: 21 }, (_, index) => {
+      const angle = Math.PI * index / 20
+      return [0, 0.615 + Math.sin(angle) * 0.70, center + Math.cos(angle) * 0.70]
+    })
+    return curvedTube(points, 0.024, 48, 8)
+  })
+  const geometry = mergeGeometries(arches)
+  arches.forEach((arch) => arch.dispose())
+  return geometry
+}
 
 function joint(mesh: THREE.Object3D | null, a: THREE.Vector3, b: THREE.Vector3) {
   if (!mesh) return
@@ -249,12 +275,13 @@ function Rider({ crank, motion, color }: { crank: RefObject<number>; motion: Ref
   </group>
 }
 
-export function BikeModel({ color, tyre, motion, cockpit = false, garage = false, headlight = false, jersey = '#934332', phoneAnchor }: {
-  color: string; tyre: TyreId; motion: RefObject<BikeMotion>; cockpit?: boolean; garage?: boolean
+export function BikeModel({ color, tyre, bikeId = 'trail', motion, cockpit = false, garage = false, headlight = false, jersey = '#934332', phoneAnchor }: {
+  color: string; tyre: TyreId; bikeId?: BikeId; motion: RefObject<BikeMotion>; cockpit?: boolean; garage?: boolean
   headlight?: boolean; jersey?: string; phoneAnchor?: RefObject<THREE.Group | null>
 }) {
   const front = useRef<THREE.Group>(null)
   const rear = useRef<THREE.Group>(null)
+  const rearAssembly = useRef<THREE.Group>(null)
   const fork = useRef<THREE.Group>(null)
   const levers = useRef<(THREE.Group | null)[]>([])
   const crank = useRef<THREE.Group>(null)
@@ -262,7 +289,9 @@ export function BikeModel({ color, tyre, motion, cockpit = false, garage = false
   const angle = useRef(0)
   const cadence = useRef(0)
   const spin = useRef({ front: 0, rear: 0 })
-  const tubes = useMemo(() => pipeBatch(frameWelds), [])
+  const tubes = useMemo(() => pipeBatch(bikeId === 'classic'
+    ? classicFrameWelds
+    : frameWelds.map(([a, b, radius]) => [a, b, radius * (bikeId === 'road' ? 0.79 : bikeId === 'gravel' ? 0.91 : 1)])), [bikeId])
   const hardware = useMemo(() => pipeBatch([
     [[0, 1.31, 0.43], [0, 1.61, 0.56], 0.043],
     [[0.113, 0.71, 0.12], [0.113, 0.67, 1.02], 0.016],
@@ -275,7 +304,21 @@ export function BikeModel({ color, tyre, motion, cockpit = false, garage = false
     [[0, 0.025, 0.009], [0, 0.187, 0.024], 0.049],
     [[0, 0.155, 0.041], [0, 0.17, -0.084], 0.046],
   ]), [])
-  const handlebar = useMemo(() => curvedTube(barSweep, 0.027, 40, 12), [])
+  const handlebar = useMemo(() => bikeId === 'classic'
+    ? curvedTube([[-0.53, 0.20, -0.02], [-0.46, 0.20, -0.025], [-0.38, 0.23, -0.03], [-0.30, 0.32, -0.035], [-0.19, 0.36, -0.04], [0, 0.35, -0.04], [0.19, 0.36, -0.04], [0.30, 0.32, -0.035], [0.38, 0.23, -0.03], [0.46, 0.20, -0.025], [0.53, 0.20, -0.02]], 0.031, 48, 12)
+    : curvedTube(barSweep, 0.027, 40, 12), [bikeId])
+  const fenders = useMemo(() => wheelFenders(), [])
+  const carrier = useMemo(() => pipeBatch([
+    [[-0.16, 1.41, 0.63], [-0.16, 1.41, 1.29], 0.018],
+    [[0.16, 1.41, 0.63], [0.16, 1.41, 1.29], 0.018],
+    [[-0.16, 1.41, 0.63], [0.16, 1.41, 0.63], 0.018],
+    [[-0.16, 1.41, 1.29], [0.16, 1.41, 1.29], 0.018],
+    [[-0.13, 1.4, 0.67], [-0.12, 0.81, 0.97], 0.014],
+    [[0.13, 1.4, 0.67], [0.12, 0.81, 0.97], 0.014],
+  ]), [])
+  const chainGuard = useMemo(() => {
+    return new THREE.TorusGeometry(0.205, 0.022, 8, 48)
+  }, [])
   const gripKnurling = useMemo(() => {
     const rings = Array.from({ length: 11 }, (_, index) => {
       const ring = new THREE.TorusGeometry(0.042, 0.0026, 4, 18)
@@ -320,15 +363,16 @@ export function BikeModel({ color, tyre, motion, cockpit = false, garage = false
   const hands = useRef<(THREE.Group | null)[]>([])
   const fingers = useRef<(THREE.Group | null)[]>([])
   useFrame((_, dt) => {
-    const { speed, steer, brake, pedal, lift, landing } = motion.current
+    const { speed, steer, brake, pedal, lift, landing, forkCompression, rearCompression } = motion.current
     const omega = speed / (WHEEL_RADIUS * BIKE_SCALE)
     spin.current.front = lift > 0.1 ? spin.current.front * Math.exp(-dt * 0.37) : omega
     spin.current.rear = lift < -0.1 ? spin.current.rear * Math.exp(-dt * 0.59) : omega
     if (front.current) front.current.rotation.x -= spin.current.front * dt
     if (rear.current) rear.current.rotation.x -= spin.current.rear * dt
+    if (rearAssembly.current) rearAssembly.current.position.y = THREE.MathUtils.damp(rearAssembly.current.position.y, 0.615 - rearCompression * 0.11, 16, dt)
     if (fork.current) {
       fork.current.rotation.y = THREE.MathUtils.damp(fork.current.rotation.y, steer * 0.24, 12, dt)
-      fork.current.position.y = THREE.MathUtils.damp(fork.current.position.y, 1.48 + (brake ? 0.025 : 0) + landing * 0.055, 12, dt)
+      fork.current.position.y = THREE.MathUtils.damp(fork.current.position.y, 1.48 - forkCompression * 0.12 + landing * 0.035, 18, dt)
     }
     levers.current.forEach((lever, index) => {
       if (lever) lever.rotation.y = THREE.MathUtils.damp(lever.rotation.y, brake ? (index === 0 ? 0.38 : -0.38) : 0, 26, dt)
@@ -347,11 +391,17 @@ export function BikeModel({ color, tyre, motion, cockpit = false, garage = false
     })
   })
   return <group scale={BIKE_SCALE}>
-    <group position={[0, 0.615, 1.02]}><Wheel spin={rear} tyre={tyre} rear /></group>
-    <mesh geometry={tubes} castShadow><meshStandardMaterial color={color} metalness={0.45} roughness={0.27} /></mesh>
+    <group ref={rearAssembly} position={[0, 0.615, 1.02]}><Wheel spin={rear} tyre={tyre} bikeId={bikeId} rear /></group>
+    <mesh geometry={tubes} castShadow><meshStandardMaterial color={color} metalness={bikeId === 'classic' ? 0.31 : 0.45} roughness={bikeId === 'classic' ? 0.39 : 0.27} /></mesh>
+    {bikeId === 'classic' && <>
+      <mesh geometry={fenders} castShadow><meshStandardMaterial color="#252b2a" metalness={0.57} roughness={0.32} /></mesh>
+      <mesh geometry={carrier} castShadow><meshStandardMaterial color="#777e7c" metalness={0.77} roughness={0.29} /></mesh>
+      <mesh geometry={chainGuard} position={[0.123, 0.68, 0.13]} rotation={[0, Math.PI / 2, 0]}><meshStandardMaterial color="#252a28" metalness={0.38} roughness={0.48} /></mesh>
+      <mesh position={[0.30, 1.68, -0.78]}><sphereGeometry args={[0.045, 12, 8]} /><meshStandardMaterial color="#bd9b52" metalness={0.74} roughness={0.27} /></mesh>
+    </>}
     <mesh geometry={hardware}><meshStandardMaterial color="#4e5656" metalness={0.65} roughness={0.32} /></mesh>
     <group ref={fork} position={[0, 1.48, -0.77]}>
-      <group position={[0, -0.865, -0.25]}><Wheel spin={front} tyre={tyre} /></group>
+      <group position={[0, -0.865, -0.25]}><Wheel spin={front} tyre={tyre} bikeId={bikeId} /></group>
       <mesh geometry={cockpitParts} castShadow><meshStandardMaterial color="#3d4548" metalness={0.62} roughness={0.38} /></mesh>
       <mesh geometry={handlebar} castShadow><meshStandardMaterial color="#394247" metalness={0.48} roughness={0.29} /></mesh>
       <mesh geometry={cables}><meshStandardMaterial color="#1d252a" metalness={0.29} roughness={0.49} /></mesh>
@@ -362,7 +412,7 @@ export function BikeModel({ color, tyre, motion, cockpit = false, garage = false
       {[-1, 1].flatMap((x) => [-1, 1].map((z) => <mesh key={`${x}-${z}`} position={[x * 0.048, 0.216, -0.064 + z * 0.029]}>
         <cylinderGeometry args={[0.009, 0.009, 0.006, 6]} /><meshStandardMaterial color="#a6adae" metalness={0.79} roughness={0.29} />
       </mesh>))}
-      <mesh geometry={suspension}><meshStandardMaterial color="#c9a871" metalness={0.86} roughness={0.24} /></mesh>
+      {bikeId !== 'classic' && <mesh geometry={suspension}><meshStandardMaterial color="#c9a871" metalness={0.86} roughness={0.24} /></mesh>}
       <mesh position={[-0.123, -0.69, -0.237]} rotation={[0.38, 0, 0]}>
         <boxGeometry args={[0.061, 0.11, 0.079]} /><meshStandardMaterial color="#a5502b" metalness={0.64} roughness={0.38} />
       </mesh>

@@ -1,8 +1,10 @@
-import { memo } from 'react'
-import { finishProgress, switchbacks, terrainHeightAt, trackLength, trackSamples, waterfallGuides } from '../game/track'
+import { memo, useMemo } from 'react'
+import { finishProgress, setActiveRoute, switchbacks, terrainHeightAt, trackLength, trackSamples, waterfallGuides } from '../game/track'
 import { remoteRiders } from '../game/friends'
+import type { RouteId } from '../types'
 
-function makeMap(endless: boolean) {
+function makeMap(routeId: RouteId, endless: boolean) {
+  setActiveRoute(routeId)
   const samples = endless ? trackSamples : trackSamples.slice(0, Math.round(finishProgress * (trackSamples.length - 1)) + 1)
   const xs = samples.map((point) => point.x)
   const zs = samples.map((point) => point.z)
@@ -20,8 +22,10 @@ function makeMap(endless: boolean) {
     const point = trackSamples[indexAt(progress, trackSamples.length)]
     return toMap(point.x, point.z)
   })
-  const detailStart = toMap(20, -375), detailEnd = toMap(330, -128)
-  const detail = [detailStart[0], detailStart[1], detailEnd[0] - detailStart[0], detailEnd[1] - detailStart[1]].join(' ')
+  const focus = switchbacks.map(({ progress }) => trackSamples[indexAt(progress, trackSamples.length)])
+  const focusX = focus.map((point) => toMap(point.x, point.z)[0])
+  const focusY = focus.map((point) => toMap(point.x, point.z)[1])
+  const detail = `${Math.max(0, Math.min(...focusX) - 18)} ${Math.max(0, Math.min(...focusY) - 18)} ${Math.min(148, Math.max(...focusX) + 18) - Math.max(0, Math.min(...focusX) - 18)} ${Math.min(238, Math.max(...focusY) + 18) - Math.max(0, Math.min(...focusY) - 18)}`
   const bands = [25, 65, 105, 150, 200, 255, 315, 380]
   const rows = 47, cols = 28
   const heights = Array.from({ length: rows + 1 }, (_, y) => Array.from({ length: cols + 1 }, (_, x) =>
@@ -47,26 +51,35 @@ function makeMap(endless: boolean) {
   return { line, points, contours, falls, corners, detail }
 }
 
-const descent = makeMap(false)
-const circuit = makeMap(true)
+const mapCache = new Map<string, ReturnType<typeof makeMap>>()
+
+function getMap(routeId: RouteId, endless: boolean) {
+  const key = `${routeId}:${endless ? 'circuit' : 'descent'}`
+  const cached = mapCache.get(key)
+  if (cached) return cached
+  const data = makeMap(routeId, endless)
+  mapCache.set(key, data)
+  return data
+}
 
 function indexAt(progress: number, count: number) {
   return Math.round(Math.max(0, Math.min(1, progress)) * (count - 1))
 }
 
-const Contours = memo(function Contours({ endless }: { endless: boolean }) {
+const Contours = memo(function Contours({ data }: { data: ReturnType<typeof makeMap> }) {
   return <g className="map-contours">
-    {(endless ? circuit : descent).contours.map((path, index) => <path d={path} key={index} />)}
+    {data.contours.map((path, index) => <path d={path} key={index} />)}
   </g>
 })
 
-export function RouteMap({ progress, endless, zoom = false }: { progress: number; endless: boolean; zoom?: boolean }) {
-  const { line, points, falls, corners, detail } = endless ? circuit : descent
+export function RouteMap({ progress, endless, routeId, zoom = false }: { progress: number; endless: boolean; routeId: RouteId; zoom?: boolean }) {
+  const data = useMemo(() => getMap(routeId, endless), [routeId, endless])
+  const { line, points, falls, corners, detail } = data
   const [x, y] = points[indexAt(progress, points.length)]
   const [startX, startY] = points[0]
   const [endX, endY] = points[points.length - 1]
-  return <svg className={`trail-map${zoom ? ' trail-map-zoom' : ''}`} viewBox={zoom ? detail : '0 0 148 238'} role="img" aria-label={zoom ? 'Close-up of the three waterfall hairpins' : 'Topographic route map'}>
-    <Contours endless={endless} />
+  return <svg className={`trail-map${zoom ? ' trail-map-zoom' : ''}`} viewBox={zoom ? detail : '0 0 148 238'} role="img" aria-label={zoom ? `Close-up of ${routeId} hairpins` : 'Topographic route map'}>
+    <Contours data={data} />
     <g className="map-water">{falls.map((path) => <path key={path} d={path} />)}</g>
     <path className="map-route-shadow" d={line} />
     <path className="map-route" d={line} />
@@ -96,3 +109,4 @@ export function upcomingHairpin(progress: number, endless: boolean) {
   }
   return null
 }
+

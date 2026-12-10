@@ -3,7 +3,7 @@ import { Stars } from '@react-three/drei'
 import { useLayoutEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { useGameStore } from '../store/useGameStore'
-import { asphaltHeight, ROAD_HALF_WIDTH, railZones, roadCamber, roadFrame, switchbacks, terrainHeightAt, trackLength } from './track'
+import { activeRouteId, asphaltHeight, ROAD_HALF_WIDTH, railZones, roadCamber, roadFrame, roadSurfaceBump, switchbacks, terrainHeightAt, trackLength } from './track'
 import { grainTexture, MountainSky, Woodland } from './Scenery'
 import { Waterfalls } from './Waterfalls'
 import { Aurora } from './Aurora'
@@ -64,6 +64,7 @@ function mountainSurface(texture: THREE.Texture, winter: boolean, detailed: bool
 
 function Terrain() {
   const quality = useGameStore((s) => s.settings.quality)
+  const route = useGameStore((s) => s.routeId)
   const winter = useGameStore((s) => s.settings.weather === 'snow')
   const geometry = useMemo(() => {
     const xSegments = quality === 'low' ? 192 : quality === 'medium' ? 242 : 324
@@ -101,7 +102,7 @@ function Terrain() {
     geo.computeVertexNormals()
     geo.computeBoundingSphere()
     return geo
-  }, [quality])
+  }, [quality, route])
   const surface = useMemo(() => grainTexture(true), [])
   const material = useMemo(() => mountainSurface(surface, winter, quality !== 'low'), [surface, winter, quality])
 
@@ -121,7 +122,7 @@ function buildRibbon(halfWidth: number, lift = 0, offset = 0) {
     for (let j = 0; j <= columns; j++) {
       const across = j / columns
       const position = offset + halfWidth * (1 - across * 2)
-      positions.push(point.x + side.x * position, asphaltHeight(point.y, position, bank) + lift, point.z + side.z * position)
+      positions.push(point.x + side.x * position, asphaltHeight(point.y, position, bank) + roadSurfaceBump(p, position) + lift, point.z + side.z * position)
       uvs.push(across * halfWidth / 2, p * trackLength / 4)
       if (i < segments && j < columns) {
         const a = i * (columns + 1) + j
@@ -175,6 +176,7 @@ function roadWear(material: THREE.MeshStandardMaterial) {
 
 function Road() {
   const weather = useGameStore((s) => s.settings.weather)
+  const route = useGameStore((s) => s.routeId)
   const wet = weather === 'rain'
   const snow = weather === 'snow'
   const texture = useMemo(() => grainTexture(false), [])
@@ -185,10 +187,10 @@ function Road() {
   }, [texture])
   surface.color.set(snow ? '#85929c' : wet ? '#41494e' : '#66676a')
   surface.roughness = wet ? 0.25 : snow ? 0.54 : 0.84
-  const asphalt = useMemo(() => buildRibbon(ROAD_HALF_WIDTH, 0.1), [])
-  const shoulder = useMemo(() => buildRibbon(ROAD_HALF_WIDTH + 1.15, -0.02), [])
+  const asphalt = useMemo(() => buildRibbon(ROAD_HALF_WIDTH, 0.1), [route])
+  const shoulder = useMemo(() => buildRibbon(ROAD_HALF_WIDTH + 1.15, -0.02), [route])
   const lineRef = useRef<THREE.InstancedMesh>(null)
-  const edges = useMemo(() => [-1, 1].map((side) => buildRibbon(0.058, 0.128, side * (ROAD_HALF_WIDTH - 0.23))), [])
+  const edges = useMemo(() => [-1, 1].map((side) => buildRibbon(0.058, 0.128, side * (ROAD_HALF_WIDTH - 0.23))), [route])
   const stripes = Math.round(trackLength / 13.5)
 
   useLayoutEffect(() => {
@@ -206,7 +208,7 @@ function Road() {
       }
       lineRef.current.instanceMatrix.needsUpdate = true
     }
-  }, [stripes])
+  }, [stripes, route])
 
   return (
     <group>
@@ -226,6 +228,7 @@ function Road() {
 }
 
 function Guardrails() {
+  const route = useGameStore((s) => s.routeId)
   const segments = useMemo(() => {
     const list: { p: THREE.Vector3; yaw: number }[] = []
     railZones.forEach(([start, end, sign]) => {
@@ -238,7 +241,7 @@ function Guardrails() {
       }
     })
     return list
-  }, [])
+  }, [route])
   return (
     <group>
       {segments.map(({ p, yaw }, i) => (
@@ -255,12 +258,13 @@ function Guardrails() {
 }
 
 function HairpinSigns() {
+  const route = useGameStore((s) => s.routeId)
   const signs = useMemo(() => switchbacks.map(({ progress, turn }) => {
     const { point, side, tangent } = roadFrame(progress - 43 / trackLength)
     point.addScaledVector(side, 7.55)
     point.y = terrainHeightAt(point.x, point.z)
     return { point, yaw: Math.atan2(-tangent.x, -tangent.z), turn }
-  }), [])
+  }), [route])
   return signs.map(({ point, yaw, turn }, i) => <group key={i} position={point} rotation={[0, yaw, 0]}>
     <mesh position={[0, 1.1, 0]} castShadow>
       <cylinderGeometry args={[0.033, 0.042, 2.2, 9]} /><meshStandardMaterial color="#8c928e" metalness={0.5} />
@@ -344,14 +348,16 @@ function Precipitation() {
 
 function Atmosphere() {
   const weather = useGameStore((s) => s.settings.weather)
+  const route = useGameStore((s) => s.routeId)
   const quality = useGameStore((s) => s.settings.quality)
   const aurora = weather === 'aurora'
   const night = weather === 'night' || aurora
   const sunset = weather === 'sunset'
   const winter = weather === 'snow'
   const overcast = weather === 'rain' || weather === 'fog'
-  const horizon = aurora ? '#1b3b4e' : night ? '#131f31' : sunset ? '#dda17c' : winter ? '#c7ddf5' : overcast ? '#849da9' : '#a2c0d1'
-  const fogDensity = weather === 'fog' ? 0.0098 : weather === 'rain' ? 0.00245 : winter ? 0.00122 : sunset ? 0.00089 : 0.00064
+  const falls = route === 'falls'
+  const horizon = aurora ? '#1b3b4e' : night ? '#131f31' : sunset ? '#dda17c' : winter ? '#c7ddf5' : overcast ? '#849da9' : falls ? '#86aaa5' : '#a2c0d1'
+  const fogDensity = weather === 'fog' ? 0.0098 : weather === 'rain' ? 0.00245 : winter ? 0.00122 : sunset ? 0.00089 : falls ? 0.00105 : 0.00064
   const sun = useMemo(() => sunset ? new THREE.Vector3(-0.42, 0.12, -0.9)
     : winter ? new THREE.Vector3(-0.4, 0.61, -0.60)
     : new THREE.Vector3(-0.55, 0.35, -0.56), [sunset, winter])
@@ -383,9 +389,9 @@ function Atmosphere() {
         shadow-camera-top={42}
         shadow-camera-bottom={-42}
       />
-      {!night && <MountainSky top={sunset ? '#262958' : winter ? '#2464ab' : overcast ? '#516b7c' : '#3886b8'}
-        horizon={horizon} sun={sun} warmth={sunset ? '#ff7435' : overcast ? '#78868b' : winter ? '#e1efff' : '#ffd08c'}
-        cover={overcast ? 0.13 : winter ? 0.52 : sunset ? 0.34 : 0.46} />}
+      {!night && <MountainSky top={sunset ? '#262958' : winter ? '#2464ab' : overcast ? '#516b7c' : falls ? '#487b79' : '#3886b8'}
+        horizon={horizon} sun={sun} warmth={sunset ? '#ff7435' : overcast ? '#78868b' : winter ? '#e1efff' : falls ? '#c4d6bb' : '#ffd08c'}
+        cover={overcast ? 0.13 : winter ? 0.52 : sunset ? 0.34 : falls ? 0.58 : 0.46} />}
       {aurora ? <Aurora /> : night ? <Stars radius={1800} depth={190} count={2200} factor={3.5} fade speed={0.25} /> : null}
       <Precipitation />
     </>
@@ -406,3 +412,4 @@ export function World() {
     </>
   )
 }
+

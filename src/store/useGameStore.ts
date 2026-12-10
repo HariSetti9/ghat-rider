@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
-import type { BikeId, CameraMode, GameStatus, Screen, Settings, Telemetry, TyreId, WheelLift } from '../types'
-import { ROUTE_KM } from '../game/track'
+import type { BikeId, CameraMode, GameStatus, RouteId, Screen, Settings, Telemetry, TyreId, WheelLift } from '../types'
+import { ROUTE_KM, setActiveRoute } from '../game/track'
 
 type InputName = 'accelerate' | 'brake' | 'left' | 'right'
 
@@ -11,6 +11,7 @@ interface GameState {
   endless: boolean
   cameraMode: CameraMode
   selectedBike: BikeId
+  routeId: RouteId
   bikeColor: string
   tyre: TyreId
   input: Record<InputName, boolean>
@@ -37,6 +38,7 @@ interface GameState {
   setCamera: (mode: CameraMode) => void
   setWheelLift: (wheel: WheelLift, held: boolean) => void
   selectBike: (bike: BikeId) => void
+  selectRoute: (route: RouteId) => void
   setBikeColor: (color: string) => void
   setTyre: (tyre: TyreId) => void
   setSettings: (settings: Partial<Settings>) => void
@@ -74,6 +76,7 @@ export const useGameStore = create<GameState>()(
       endless: false,
       cameraMode: 'first',
       selectedBike: 'trail',
+      routeId: 'araku',
       bikeColor: '#d7a447',
       tyre: 'all-terrain',
       input: { accelerate: false, brake: false, left: false, right: false },
@@ -88,7 +91,7 @@ export const useGameStore = create<GameState>()(
       settings: defaultSettings,
       setScreen: (screen) => set({ screen, ...(screen === 'menu' ? { status: 'idle' as const } : {}) }),
       startRide: (mode = 'free') => set({
-        screen: 'playing', status: 'riding', telemetry: defaultTelemetry,
+        screen: 'playing', status: 'riding', telemetry: { ...defaultTelemetry, remaining: ROUTE_KM },
         endless: mode === 'endless',
         input: { accelerate: false, brake: false, left: false, right: false },
         crashCount: 0, crashReason: '', runStartedAt: performance.now(), finishTime: 0, trick: null,
@@ -124,6 +127,15 @@ export const useGameStore = create<GameState>()(
         }
       },
       selectBike: (selectedBike) => set({ selectedBike }),
+      selectRoute: (routeId) => {
+        setActiveRoute(routeId)
+        set((state) => ({
+          routeId, screen: 'mountains', status: 'idle',
+          telemetry: { ...defaultTelemetry, remaining: ROUTE_KM },
+          input: { accelerate: false, brake: false, left: false, right: false },
+          recoveryNonce: state.recoveryNonce + 1,
+        }))
+      },
       setBikeColor: (bikeColor) => set({ bikeColor }),
       setTyre: (tyre) => set({ tyre }),
       setSettings: (settings) => set((state) => ({ settings: { ...state.settings, ...settings } })),
@@ -140,7 +152,12 @@ export const useGameStore = create<GameState>()(
         settings: state.settings,
         bestTime: state.bestTime,
         cameraMode: state.cameraMode,
+        routeId: state.routeId,
       }),
+      onRehydrateStorage: () => (state) => {
+        if (state?.routeId) setActiveRoute(state.routeId)
+      },
     },
   ),
 )
+

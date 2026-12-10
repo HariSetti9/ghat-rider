@@ -2,6 +2,7 @@ import { useFrame } from '@react-three/fiber'
 import { useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { terrainHeightAt, waterfallGuides } from './track'
+import { useGameStore } from '../store/useGameStore'
 
 const waterfallVertex = `
 varying vec2 flowUv;
@@ -121,5 +122,8 @@ function Falls({ guide, width }: { guide: [number, number][]; width: number }) {
 }
 
 export function Waterfalls() {
+  const route = useGameStore((state) => state.routeId)
+  if (route !== 'falls') return null
   return waterfallGuides.map(({ points, width }, i) => <Falls key={i} guide={points} width={width} />)
 }
+

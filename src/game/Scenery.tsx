@@ -125,9 +125,50 @@ function leafTexture(pine: boolean) {
   return texture
 }
 
+function fernGeometry() {
+  const positions: number[] = []
+  for (let frond = 0; frond < 7; frond++) {
+    const angle = frond * 2.39996
+    const dx = Math.cos(angle), dz = Math.sin(angle)
+    const px = -dz, pz = dx
+    for (let leaf = 0; leaf < 7; leaf++) {
+      const t = (leaf + 1) / 8
+      const stemX = dx * t * 0.58, stemY = 0.72 * t, stemZ = dz * t * 0.58
+      const spread = Math.sin(t * Math.PI) * 0.17
+      for (const sign of [-1, 1]) {
+        const baseX = stemX + px * spread * sign * 0.36
+        const baseZ = stemZ + pz * spread * sign * 0.36
+        const tipX = stemX + px * spread * sign + dx * 0.075
+        const tipZ = stemZ + pz * spread * sign + dz * 0.075
+        positions.push(baseX, stemY, baseZ, tipX, stemY + 0.04, tipZ, stemX + dx * 0.055, stemY + 0.095, stemZ + dz * 0.055)
+      }
+    }
+    positions.push(0, 0, 0, dx * 0.58, 0.72, dz * 0.58, dx * 0.015, 0.72, dz * 0.015)
+  }
+  const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+  geometry.computeVertexNormals()
+  return geometry
+}
+
+function grassGeometry() {
+  const positions: number[] = []
+  const blades = [[0.2, 0.1], [-0.16, 0.11], [0.02, -0.21], [0.16, -0.13], [-0.12, -0.09]]
+  for (const [x, z] of blades) {
+    const height = 0.46 + (Math.abs(x) + Math.abs(z)) * 0.72
+    positions.push(x * 0.33, 0, z * 0.33, x, height * 0.58, z, x * 0.27 + z * 0.10, height, z * 0.26 - x * 0.10)
+    positions.push(x * 0.33, 0, z * 0.33, x * 0.93, height * 0.62, z * 0.93, x * 0.27 - z * 0.10, height * 0.98, z * 0.26 + x * 0.10)
+  }
+  const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+  geometry.computeVertexNormals()
+  return geometry
+}
+
 export function Woodland() {
   const quality = useGameStore((s) => s.settings.quality)
   const winter = useGameStore((s) => s.settings.weather === 'snow')
+  const route = useGameStore((s) => s.routeId)
   const count = { low: 450, medium: 880, high: 1650, ultra: 2300 }[quality]
   const trunks = useRef<THREE.InstancedMesh>(null)
   const pine = useRef<THREE.InstancedMesh>(null)
@@ -136,19 +177,24 @@ export function Woodland() {
   const leafWood = useRef<THREE.InstancedMesh>(null)
   const rock = useRef<THREE.InstancedMesh>(null)
   const grass = useRef<THREE.InstancedMesh>(null)
+  const forestFloor = useRef<THREE.InstancedMesh>(null)
+  const ferns = useRef<THREE.InstancedMesh>(null)
   const pineGeometry = useMemo(() => makeCrown(true), [])
   const broadleafGeometry = useMemo(() => makeCrown(false), [])
+  const grassClump = useMemo(() => grassGeometry(), [])
+  const fernClump = useMemo(() => fernGeometry(), [])
   const pineLeaves = useMemo(() => leafTexture(true), [])
   const broadLeaves = useMemo(() => leafTexture(false), [])
 
   useLayoutEffect(() => {
-    const meshes = [trunks.current, pine.current, broadleaf.current, rock.current, grass.current, pineWood.current, leafWood.current]
-    const [trunkMesh, pineMesh, leafMesh, rockMesh, grassMesh, pineBranches, leafBranches] = meshes
-    if (!trunkMesh || !pineMesh || !leafMesh || !rockMesh || !grassMesh || !pineBranches || !leafBranches) return
+    const meshes = [trunks.current, pine.current, broadleaf.current, rock.current, grass.current, pineWood.current, leafWood.current, forestFloor.current, ferns.current]
+    const [trunkMesh, pineMesh, leafMesh, rockMesh, grassMesh, pineBranches, leafBranches, floorMesh, fernMesh] = meshes
+    if (!trunkMesh || !pineMesh || !leafMesh || !rockMesh || !grassMesh || !pineBranches || !leafBranches || !floorMesh || !fernMesh) return
     const random = randomSequence(14731)
     const dummy = new THREE.Object3D()
     const tint = new THREE.Color()
     const frost = new THREE.Color('#c6d5d0')
+    const soilTint = new THREE.Color(winter ? '#c3d0ce' : '#806844')
     let pineCount = 0, leafCount = 0, treeCount = 0
     for (let i = 0; i < count; i++) {
       const { point, side, tangent } = roadFrame(random() ** 1.45)
@@ -164,20 +210,29 @@ export function Woodland() {
       dummy.position.set(point.x, y + 0.92 * scale - 0.27, point.z)
       dummy.scale.set(scale * 0.19, scale * 2.5, scale * 0.19)
       dummy.updateMatrix()
-      trunkMesh.setMatrixAt(treeCount++, dummy.matrix)
+      const index = treeCount++
+      trunkMesh.setMatrixAt(index, dummy.matrix)
+      dummy.position.set(point.x, y + 0.025, point.z)
+      dummy.scale.set(scale * 1.38, Math.max(0.028, scale * 0.055), scale * 1.31)
+      dummy.updateMatrix()
+      floorMesh.setMatrixAt(index, dummy.matrix)
+      tint.set(isPine ? '#39482d' : '#4e512a')
+      tint.lerp(soilTint, random() * 0.24)
+      floorMesh.setColorAt(index, tint)
       dummy.position.y = y - 0.25
       dummy.scale.set(scale * (isPine ? 1.00 : 1.49), scale * (isPine ? 1.38 : 1.18), scale * (isPine ? 1.03 : 1.46))
       dummy.updateMatrix()
       const mesh = isPine ? pineMesh : leafMesh
       const wood = isPine ? pineBranches : leafBranches
-      const index = isPine ? pineCount++ : leafCount++
-      mesh.setMatrixAt(index, dummy.matrix)
-      wood.setMatrixAt(index, dummy.matrix)
+      const canopyIndex = isPine ? pineCount++ : leafCount++
+      mesh.setMatrixAt(canopyIndex, dummy.matrix)
+      wood.setMatrixAt(canopyIndex, dummy.matrix)
       tint.setHSL((isPine ? 0.266 : 0.194) + random() * 0.065, 0.30 + random() * 0.19, 0.30 + random() * 0.19)
       if (winter) tint.lerp(frost, 0.35)
-      mesh.setColorAt(index, tint)
+      mesh.setColorAt(canopyIndex, tint)
     }
     trunkMesh.count = treeCount
+    floorMesh.count = treeCount
     pineMesh.count = pineCount
     leafMesh.count = leafCount
     pineBranches.count = pineCount
@@ -203,13 +258,33 @@ export function Woodland() {
         rockMesh.setMatrixAt(i, dummy.matrix)
       }
     }
+    let fernCount = 0
+    for (let i = 0; i < count * 1.35; i++) {
+      const { point, side } = roadFrame(random())
+      point.addScaledVector(side, (12 + random() ** 1.36 * 105) * (random() < 0.5 ? -1 : 1))
+      const near = roadNear(point.x, point.z)
+      if (near.distance < 10) continue
+      const y = terrainHeightAt(point.x, point.z)
+      if (y > 360 || Math.abs(terrainHeightAt(point.x + 3.8, point.z + 2.2) - y) > 8.5) continue
+      const scale = 0.52 + random() * 0.75
+      dummy.position.set(point.x, y + 0.045, point.z)
+      dummy.rotation.set((random() - 0.5) * 0.14, random() * Math.PI * 2, (random() - 0.5) * 0.14)
+      dummy.scale.setScalar(scale)
+      dummy.updateMatrix()
+      fernMesh.setMatrixAt(fernCount, dummy.matrix)
+      tint.setHSL(winter ? 0.55 : 0.235 + random() * 0.11, winter ? 0.19 : 0.47 + random() * 0.16, winter ? 0.70 : 0.24 + random() * 0.17)
+      fernMesh.setColorAt(fernCount, tint)
+      fernCount++
+      if (fernCount >= count * 1.35) break
+    }
+    fernMesh.count = fernCount
     for (const mesh of meshes) {
       if (!mesh) continue
       mesh.instanceMatrix.needsUpdate = true
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
       mesh.computeBoundingSphere()
     }
-  }, [count, winter])
+  }, [count, winter, route])
 
   return <group>
     <instancedMesh key={`trunks-${count}`} ref={trunks} args={[undefined, undefined, count]} castShadow>
@@ -230,8 +305,14 @@ export function Woodland() {
     <instancedMesh key={`rock-${count}`} ref={rock} args={[undefined, undefined, Math.floor(count / 5)]} receiveShadow>
       <dodecahedronGeometry args={[1, 0]} /><meshStandardMaterial color="#716960" roughness={1} flatShading />
     </instancedMesh>
-    <instancedMesh key={`grass-${count}`} ref={grass} args={[undefined, undefined, count]} receiveShadow>
-      <icosahedronGeometry args={[0.6, 0]} /><meshStandardMaterial roughness={1} />
+    <instancedMesh key={`grass-${count}`} ref={grass} args={[grassClump, undefined, count]} receiveShadow>
+      <meshStandardMaterial roughness={1} side={THREE.DoubleSide} />
+    </instancedMesh>
+    <instancedMesh key={`forest-floor-${count}`} ref={forestFloor} args={[undefined, undefined, count]} receiveShadow>
+      <dodecahedronGeometry args={[1, 1]} /><meshStandardMaterial vertexColors roughness={1} flatShading />
+    </instancedMesh>
+    <instancedMesh key={`ferns-${count}`} ref={ferns} args={[fernClump, undefined, Math.ceil(count * 1.35)]} castShadow={quality !== 'low'} receiveShadow>
+      <meshStandardMaterial vertexColors roughness={0.9} side={THREE.DoubleSide} />
     </instancedMesh>
   </group>
 }
@@ -314,3 +395,4 @@ export function MountainSky({ top, horizon, sun, warmth, cover }: {
     <shaderMaterial uniforms={uniforms} vertexShader={skyVertex} fragmentShader={skyFragment} side={THREE.BackSide} depthWrite={false} fog={false} />
   </mesh>
 }
+

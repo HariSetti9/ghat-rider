@@ -1,6 +1,6 @@
 import { MathUtils } from 'three'
 import type { BikeSpec, TyreId, Weather, WheelLift } from '../types'
-import { ROAD_HALF_WIDTH, START_PROGRESS, asphaltHeight, railZones, roadCamber, roadFrame, terrainHeightAt, trackLength, tyreGrip, weatherGrip, wrapProgress, yawOf } from './track'
+import { ROAD_HALF_WIDTH, START_PROGRESS, asphaltHeight, railZones, roadCamber, roadFrame, roadSurfaceBump, terrainHeightAt, trackLength, tyreGrip, weatherGrip, wrapProgress, yawOf } from './track'
 
 const { clamp, damp, lerp } = MathUtils
 export const RIDE_STEP = 1 / 120
@@ -20,6 +20,8 @@ export interface RideDynamics {
   lift: number
   liftVelocity: number
   landing: number
+  forkCompression: number
+  rearCompression: number
   manoeuvre: { wheel: WheelLift; time: number; peak: number } | null
 }
 
@@ -27,7 +29,7 @@ export function makeRide(progress = START_PROGRESS): RideDynamics {
   return {
     progress, offset: 1.65, heading: 0, steer: 0, speed: 0, lean: 0,
     tyreSlip: 0, skidTime: 0, gradient: 0, metres: 0,
-    lift: 0, liftVelocity: 0, landing: 0, manoeuvre: null,
+    lift: 0, liftVelocity: 0, landing: 0, forkCompression: 0, rearCompression: 0, manoeuvre: null,
   }
 }
 
@@ -38,7 +40,7 @@ export function groundHeight(progress: number, offset: number) {
   const { point, side } = roadFrame(progress)
   const absoluteOffset = Math.abs(offset)
   const blend = MathUtils.smoothstep(absoluteOffset, ROAD_HALF_WIDTH + 0.6, ROAD_HALF_WIDTH + 2.3)
-  const tarmac = asphaltHeight(point.y, offset, roadCamber(progress)) + 0.12
+  const tarmac = asphaltHeight(point.y, offset, roadCamber(progress)) + roadSurfaceBump(progress, offset) + 0.12
   if (blend === 0) return tarmac
   return lerp(tarmac, terrainHeightAt(point.x + side.x * offset, point.z + side.z * offset), blend)
 }
@@ -109,13 +111,26 @@ export function stepRide(ride: RideDynamics, input: { accelerate: boolean, brake
   // Steering assistance follows the bend and gently straightens the bars when released.
   const assistance = curvature - ride.heading * (1 - Math.abs(ride.steer) * 0.48) * 0.17 * bike.stability
   const lateralDemand = (steerCurvature + assistance) * speed * speed
-  const contactGrip = friction * (1 - oneWheel * 0.27 - ride.landing * 0.09)
   const rearLift = ride.manoeuvre?.wheel === 'rear' ? ride.manoeuvre : null
   const pivotBrake = rearLift && rearLift.time < 0.16 ? 2.1 : 0
-  const braking = input.brake && !rearLift ? bike.braking * 0.69 : pivotBrake
-  const brake = Math.min(braking * (1 - oneWheel * 0.25), contactGrip * 0.92)
-  const gripReserve = Math.sqrt(Math.max(0.08, contactGrip * contactGrip - brake * brake))
-  const lateralForce = clamp(lateralDemand, -gripReserve, gripReserve)
+  const braking = input.brake && !rearLift ? bike.braking * 0.82 : pivotBrake
+  const frontLift = ride.lift > 0 ? oneWheel : 0
+  const rearWheelLift = ride.lift < 0 ? oneWheel : 0
+  const loadTransfer = clamp(braking * 0.86 / (9.81 * 2.05), 0, 0.34)
+  const frontLoad = clamp(0.44 + loadTransfer - frontLift * 0.25 + rearWheelLift * 0.12, 0.18, 0.82)
+  const landingGrip = 1 - clamp(ride.landing * 0.20, 0, 0.18)
+  const frontGrip = friction * frontLoad / 0.44 * (1 - frontLift) * landingGrip
+  const rearGrip = friction * (1 - frontLoad) / 0.56 * (1 - rearWheelLift) * landingGrip
+  const frontBrakeBias = rearLift ? 1 : 0.72
+  const frontBrake = Math.min(braking * frontBrakeBias, frontGrip * 0.94)
+  const rearBrake = Math.min(braking * (1 - frontBrakeBias), rearGrip * 0.94)
+  const brake = frontBrake + rearBrake
+  const corneringFrontShare = clamp(0.58 + loadTransfer * 0.30, 0.56, 0.70)
+  const frontLateralLimit = Math.sqrt(Math.max(0, frontGrip * frontGrip - frontBrake * frontBrake))
+  const rearLateralLimit = Math.sqrt(Math.max(0, rearGrip * rearGrip - rearBrake * rearBrake))
+  const frontLateral = clamp(lateralDemand * corneringFrontShare, -frontLateralLimit, frontLateralLimit)
+  const rearLateral = clamp(lateralDemand * (1 - corneringFrontShare), -rearLateralLimit, rearLateralLimit)
+  const lateralForce = frontLateral + rearLateral
   ride.tyreSlip = damp(ride.tyreSlip, Math.abs(lateralDemand - lateralForce), 9, dt)
   ride.speed = clamp(speed + (gravity + pedal - rolling - drag - brake) * dt, 0, bike.maxSpeed)
   const forward = ride.speed * Math.cos(ride.heading)
@@ -124,6 +139,17 @@ export function stepRide(ride: RideDynamics, input: { accelerate: boolean, brake
   ride.offset += ride.speed * Math.sin(ride.heading) * dt
   ride.progress = wrapProgress(ride.progress + forward * dt / trackLength)
   ride.lean = damp(ride.lean, clamp(Math.atan2(lateralForce, 9.81) - roadCamber(ride.progress), -0.65, 0.65), 8, dt)
+
+  const sample = 0.48
+  const beforeBump = offRoad > 0.20 ? groundHeight(ride.progress - sample / trackLength, ride.offset) : roadSurfaceBump(ride.progress - sample / trackLength, ride.offset)
+  const centerBump = offRoad > 0.20 ? groundHeight(ride.progress, ride.offset) : roadSurfaceBump(ride.progress, ride.offset)
+  const afterBump = offRoad > 0.20 ? groundHeight(ride.progress + sample / trackLength, ride.offset) : roadSurfaceBump(ride.progress + sample / trackLength, ride.offset)
+  const surfaceAcceleration = clamp(Math.abs((afterBump - 2 * centerBump + beforeBump) / (sample * sample)) * speed * speed, 0, 18)
+  const bumpCompression = clamp(surfaceAcceleration / 30, 0, 0.44)
+  ride.forkCompression = damp(ride.forkCompression,
+    clamp(braking * 0.044 + bumpCompression * 0.68 + ride.landing * 0.24, 0, 0.52), 18, dt)
+  ride.rearCompression = damp(ride.rearCompression,
+    clamp(braking * 0.020 + bumpCompression + ride.landing * 0.36 + pedal * 0.035, 0, 0.44), 15, dt)
 
   const rail = railZones.some(([start, end, side]) => ride.progress >= start && ride.progress <= end
     && ride.offset * side >= ROAD_HALF_WIDTH + 0.25 && ride.offset * side < ROAD_HALF_WIDTH + 1.2)
@@ -138,3 +164,4 @@ export function stepRide(ride: RideDynamics, input: { accelerate: boolean, brake
   const drop = frame.point.y - groundHeight(ride.progress, ride.offset)
   if ((drop > 6 && speed > 2.5) || Math.abs(ride.offset) > 29) return 'You ran out of rideable shoulder.'
 }
+

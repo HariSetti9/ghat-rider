@@ -1,19 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { useGameStore } from '../store/useGameStore'
-import { bikes, ROUTE_KM, switchbacks, trackLength } from '../game/track'
+import { bikes, ROUTE_KM, routeDetails, routeDistanceKm, routeName, switchbacks, trackLength } from '../game/track'
 import { useFriends } from '../game/friends'
 import { FriendRoom, inviteFromLocation } from './FriendRoom'
 import { RideMusic } from './RideMusic'
 import { WeatherPanel } from './WeatherPanel'
 import { RouteMap, upcomingHairpin } from './RouteMap'
-import type { BikeId, Quality, TyreId, WheelLift } from '../types'
-
-const mountains = [
-  { name: 'Araku Valley', state: 'READY', difficulty: 'EASY', distance: `${ROUTE_KM.toFixed(2)} KM`, elevation: '1,180 M', weather: 'CLEAR / FOG / RAIN', copy: 'Coffee-green ridges, open valleys and a fast flowing descent.' },
-  { name: 'Lambasingi', state: 'LOCKED', difficulty: 'MEDIUM', distance: '—', elevation: '—', weather: 'DENSE FOG', copy: 'Cold forest roads and reduced visibility. In development.' },
-  { name: 'Kolli Hills', state: 'LOCKED', difficulty: 'HARD', distance: '—', elevation: '—', weather: 'DRY', copy: 'Seventy bends and uncompromising braking zones. In development.' },
-  { name: 'Himalayan Escape', state: 'LOCKED', difficulty: 'EXTREME', distance: '—', elevation: '—', weather: 'UNSTABLE', copy: 'A narrow high-altitude route above the tree line. In development.' },
-]
+import type { BikeId, Quality, RouteId, TyreId, WheelLift } from '../types'
 
 function Brand() {
   return <div className="brand"><span className="brand-mark" /> <span>GHAT RIDER</span></div>
@@ -51,6 +44,7 @@ async function toggleFullscreen() {
 function MenuScreen({ openPanel }: { openPanel: (panel: Panel) => void }) {
   const setScreen = useGameStore((s) => s.setScreen)
   const startRide = useGameStore((s) => s.startRide)
+  const routeId = useGameStore((s) => s.routeId)
   return (
     <main className="menu-screen screen-layer">
       <header className="topbar"><Brand /><div className="menu-tools">
@@ -63,7 +57,7 @@ function MenuScreen({ openPanel }: { openPanel: (panel: Panel) => void }) {
         <h1>BEYOND<br /><span>THE EDGE</span></h1>
         <p>No engine. No shortcuts.<br />Just you and the mountain.</p>
         <div className="menu-actions">
-          <button className="primary-action" onClick={() => startRide()}><span>PLAY NOW</span><small>FREE RIDE · ARAKU</small></button>
+          <button className="primary-action" onClick={() => startRide()}><span>PLAY NOW</span><small>FREE RIDE · {routeName(routeId).toUpperCase()}</small></button>
           <div className="menu-action-row">
             <button onClick={() => startRide('endless')}>ENDLESS RIDE</button>
             <button onClick={() => openPanel('friends')}>RIDE WITH FRIENDS</button>
@@ -85,21 +79,26 @@ function BackButton({ label = 'BACK', shortcut }: { label?: string, shortcut?: s
 
 function MountainScreen() {
   const startRide = useGameStore((s) => s.startRide)
-  const [selected, setSelected] = useState(0)
-  const mountain = mountains[selected]
+  const routeId = useGameStore((s) => s.routeId)
+  const selectRoute = useGameStore((s) => s.selectRoute)
+  const routes: Array<{ id: RouteId; name: string; state: string; difficulty: string; distance: string; elevation: string; weather: string; copy: string }> = [
+    { id: 'araku', ...routeDetails.araku, state: 'READY', distance: `${routeDistanceKm('araku').toFixed(2)} KM` },
+    { id: 'falls', ...routeDetails.falls, state: 'READY', distance: `${routeDistanceKm('falls').toFixed(2)} KM` },
+  ]
+  const mountain = routes.find((route) => route.id === routeId) ?? routes[0]
   return (
     <main className="selection-screen screen-layer">
       <header className="topbar"><Brand /><BackButton /></header>
       <section className="selection-content">
         <div className="section-heading"><span>CHOOSE YOUR DESCENT</span><h2>MOUNTAIN<br />ROUTES</h2></div>
         <div className="route-list" role="list">
-          {mountains.map((route, i) => <button key={route.name} className={selected === i ? 'route-row selected' : 'route-row'} onClick={() => setSelected(i)}><span className="route-index">0{i + 1}</span><span><b>{route.name}</b><small>{route.difficulty} · {route.distance}</small></span><em>{route.state}</em></button>)}
+          {routes.map((route, i) => <button key={route.id} className={routeId === route.id ? 'route-row selected' : 'route-row'} onClick={() => selectRoute(route.id)}><span className="route-index">0{i + 1}</span><span><b>{route.name}</b><small>{route.difficulty} · {route.distance}</small></span><em>{route.state}</em></button>)}
         </div>
         <aside className="route-details">
           <div className="route-status">{mountain.state}</div>
           <h3>{mountain.name}</h3><p>{mountain.copy}</p>
           <dl><div><dt>DIFFICULTY</dt><dd>{mountain.difficulty}</dd></div><div><dt>ROUTE</dt><dd>{mountain.distance}</dd></div><div><dt>ELEVATION</dt><dd>{mountain.elevation}</dd></div><div><dt>CONDITIONS</dt><dd>{mountain.weather}</dd></div></dl>
-          {selected === 0 ? <button className="primary-action compact" onClick={() => startRide()}><span>RIDE ARAKU</span><small>START FREE RIDE</small></button> : <button className="locked-action" disabled>ROUTE IN DEVELOPMENT</button>}
+          <button className="primary-action compact" onClick={() => startRide()}><span>RIDE {mountain.name.toUpperCase()}</span><small>START FREE RIDE</small></button>
         </aside>
       </section>
     </main>
@@ -167,23 +166,24 @@ function HowToScreen() {
 
 function MapPanel({ onClose }: { onClose: () => void }) {
   const endless = useGameStore((s) => s.endless)
+  const routeId = useGameStore((s) => s.routeId)
   const progress = useGameStore((s) => s.telemetry.progress)
   const close = useRef<HTMLButtonElement>(null)
   useEffect(() => { close.current?.focus() }, [])
   return <div className="feature-overlay">
     <section className="feature-panel map-panel" role="dialog" aria-modal="true" aria-labelledby="map-title"
       onKeyDown={(event) => { if (event.key === 'Escape') onClose() }}>
-      <header><h2 id="map-title">{endless ? 'Araku circuit' : 'Araku descent'}</h2>
+      <header><h2 id="map-title">{routeName(routeId)} {endless ? 'circuit' : 'descent'}</h2>
         <button ref={close} onClick={onClose}>Back to ride</button></header>
       <div className="map-overview">
-        <RouteMap progress={progress} endless={endless} />
-        <div><h3>Waterfall switchbacks</h3>
+        <RouteMap progress={progress} endless={endless} routeId={routeId} />
+        <div><h3>{routeName(routeId)} route</h3>
           <p>{(endless ? trackLength / 1000 : ROUTE_KM).toFixed(2)} km · Contours show elevation</p>
-          <RouteMap progress={progress} endless={endless} zoom />
+          <RouteMap progress={progress} endless={endless} routeId={routeId} zoom />
           <ol>{switchbacks.map(({ progress: corner, turn, speed }) =>
             <li key={corner}>{(corner * trackLength / 1000).toFixed(2)} km · {turn} hairpin · {speed} km/h</li>
           )}</ol>
-          <p>Amber marks your position. Blue lines mark waterfalls.</p>
+          <p>Amber marks your position. Blue lines mark waterfalls on this route.</p>
         </div>
       </div>
     </section>
@@ -226,6 +226,7 @@ function LiftButton({ wheel, active }: { wheel: WheelLift, active: boolean }) {
 
 function HUD({ openPanel }: { openPanel: (panel: Panel) => void }) {
   const endless = useGameStore((s) => s.endless)
+  const routeId = useGameStore((s) => s.routeId)
   const phase = useFriends((s) => s.phase)
   const riderCount = useFriends((s) => s.riders.length)
   const roomActive = phase === 'hosting' || phase === 'joined'
@@ -248,9 +249,9 @@ function HUD({ openPanel }: { openPanel: (panel: Panel) => void }) {
           <div><b>KM/H</b><small>{telemetry.gradient >= 0 ? 'DESCENT' : 'CLIMB'} {Math.abs(telemetry.gradient).toFixed(1)}%</small></div>
         </div>
         <button className="progress-cluster route-widget" onClick={() => openPanel('map')} aria-label="Open route map">
-          <RouteMap progress={telemetry.progress} endless={endless} />
+          <RouteMap progress={telemetry.progress} endless={endless} routeId={routeId} />
           <span className="route-widget-text">
-            <span>{endless ? 'ENDLESS RIDE' : 'ARAKU VALLEY'}</span>
+            <span>{endless ? `${routeName(routeId).toUpperCase()} · ENDLESS` : routeName(routeId).toUpperCase()}</span>
             <b>{(endless ? telemetry.distance : telemetry.remaining).toFixed(2)} KM</b>
             <small>{endless ? `LAP ${telemetry.lap}` : `CHECKPOINT ${telemetry.checkpoint + 1} / 5`}</small>
           </span>
@@ -360,3 +361,4 @@ export function Interface() {
     {panel === 'map' && <MapPanel onClose={closePanel} />}
   </div>
 }
+

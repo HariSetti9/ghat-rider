@@ -14,6 +14,7 @@ export function BicycleController() {
   const screen = useGameStore((s) => s.screen)
   const color = useGameStore((s) => s.bikeColor)
   const tyre = useGameStore((s) => s.tyre)
+  const selectedBike = useGameStore((s) => s.selectedBike)
   const night = useGameStore((s) => s.settings.weather === 'night' || s.settings.weather === 'aurora')
   const { camera, size } = useThree()
   const phoneAnchor = useRef<THREE.Group>(null)
@@ -30,7 +31,7 @@ export function BicycleController() {
   const headRoll = useRef(0)
   const suspension = useRef(0)
   const brakeShift = useRef(0)
-  const motion = useRef<BikeMotion>({ speed: 0, lean: 0, steer: 0, pedal: false, brake: false, lift: 0, landing: 0 })
+  const motion = useRef<BikeMotion>({ speed: 0, lean: 0, steer: 0, pedal: false, brake: false, lift: 0, landing: 0, forkCompression: 0, rearCompression: 0 })
   const cameraPosition = useMemo(() => new THREE.Vector3(), [])
   const projection = useMemo(() => new THREE.Vector3(), [])
   const lookTarget = useMemo(() => new THREE.Vector3(), [])
@@ -145,6 +146,8 @@ export function BicycleController() {
       brake: active && store.input.brake,
       lift,
       landing: active ? current.landing : 0,
+      forkCompression: active ? current.forkCompression : 0,
+      rearCompression: active ? current.rearCompression : 0,
     }
     if (screen !== 'playing') return
     Object.assign(localRider, {
@@ -204,7 +207,7 @@ export function BicycleController() {
     }
   })
 
-  return <group ref={group}><BikeModel color={color} tyre={tyre} motion={motion}
+  return <group ref={group}><BikeModel color={color} tyre={tyre} bikeId={selectedBike} motion={motion}
     garage={screen === 'garage'} cockpit={screen === 'playing' && cameraMode !== 'third'}
     phoneAnchor={screen === 'playing' && cameraMode !== 'third' ? phoneAnchor : undefined} headlight={night} /></group>
 }

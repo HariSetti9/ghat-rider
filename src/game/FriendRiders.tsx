@@ -10,7 +10,7 @@ import { roadFrame, yawOf } from './track'
 function Friend({ id, color }: { id: string; color: string }) {
   const group = useRef<THREE.Group>(null)
   const memo = useMemo(() => new THREE.Vector3(), [])
-  const motion = useRef<BikeMotion>({ speed: 0, steer: 0, lean: 0, pedal: false, brake: false, lift: 0, landing: 0 })
+  const motion = useRef<BikeMotion>({ speed: 0, steer: 0, lean: 0, pedal: false, brake: false, lift: 0, landing: 0, forkCompression: 0, rearCompression: 0 })
   useFrame((_, dt) => {
     if (!group.current) return
     const pose = remoteRiders.get(id)?.pose
@@ -29,7 +29,7 @@ function Friend({ id, color }: { id: string; color: string }) {
       rotation.y + angleDelta(yaw, rotation.y) * blend,
       THREE.MathUtils.lerp(rotation.z, pose.fall || pose.lean, blend), 'YXZ')
     group.current.visible = true
-    motion.current = pose
+    motion.current = { ...pose, forkCompression: pose.forkCompression ?? 0, rearCompression: pose.rearCompression ?? 0 }
   })
   return <group ref={group} name="Friend bicycle" visible={false}>
     <BikeModel color={color} jersey={color} tyre="all-terrain" motion={motion} />
@@ -41,3 +41,4 @@ export function FriendRiders() {
   const visible = useGameStore((state) => state.screen === 'playing' && state.endless)
   return visible ? riders.map((rider) => <Friend key={rider.id} id={rider.id} color={rider.color} />) : null
 }
+
