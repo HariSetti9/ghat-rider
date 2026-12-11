@@ -6,6 +6,7 @@ import { useGameStore } from '../store/useGameStore'
 import { activeRouteId, asphaltHeight, ROAD_HALF_WIDTH, railZones, roadCamber, roadFrame, roadSurfaceBump, switchbacks, terrainHeightAt, trackLength } from './track'
 import { grainTexture, MountainSky, Woodland } from './Scenery'
 import { Waterfalls } from './Waterfalls'
+import { RoadHazards } from './RoadHazards'
 import { Aurora } from './Aurora'
 
 function mountainSurface(texture: THREE.Texture, winter: boolean, detailed: boolean) {
@@ -409,7 +410,7 @@ export function World() {
         <HairpinSigns />
         <Waterfalls />
         <TrafficCar />
+        <RoadHazards />
     </>
   )
 }
-

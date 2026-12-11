@@ -22,6 +22,8 @@ export interface RideDynamics {
   landing: number
   forkCompression: number
   rearCompression: number
+  airHeight: number
+  airVelocity: number
   manoeuvre: { wheel: WheelLift; time: number; peak: number } | null
 }
 
@@ -29,12 +31,19 @@ export function makeRide(progress = START_PROGRESS): RideDynamics {
   return {
     progress, offset: 1.65, heading: 0, steer: 0, speed: 0, lean: 0,
     tyreSlip: 0, skidTime: 0, gradient: 0, metres: 0,
-    lift: 0, liftVelocity: 0, landing: 0, forkCompression: 0, rearCompression: 0, manoeuvre: null,
+    lift: 0, liftVelocity: 0, landing: 0, forkCompression: 0, rearCompression: 0,
+    airHeight: 0, airVelocity: 0, manoeuvre: null,
   }
 }
 
 // The chassis rotates about the axle that still supports the bike.
 export const contactOffset = (lift: number) => 0.622 * Math.abs(Math.sin(lift))
+
+export function tryHop(ride: RideDynamics) {
+  if (ride.airHeight > 0 || ride.airVelocity > 0 || ride.speed < 1.2 || Math.abs(ride.offset) >= ROAD_HALF_WIDTH) return
+  ride.manoeuvre = null
+  ride.airVelocity = 4.5
+}
 
 export function groundHeight(progress: number, offset: number) {
   const { point, side } = roadFrame(progress)
@@ -80,7 +89,7 @@ function updateWheelContact(ride: RideDynamics, cancel: boolean, held: WheelLift
 }
 
 export function stepRide(ride: RideDynamics, input: { accelerate: boolean, brake: boolean, left: boolean, right: boolean },
-  bike: BikeSpec, tyre: TyreId, weather: Weather, sensitivity: number, held: WheelLift | null = null): string | undefined {
+  bike: BikeSpec, tyre: TyreId, weather: Weather, sensitivity: number, held: WheelLift | null, fullSpeed: boolean): string | undefined {
   const dt = RIDE_STEP
   const frame = roadFrame(ride.progress)
   const direction = yawOf(frame.tangent)
@@ -89,12 +98,20 @@ export function stepRide(ride: RideDynamics, input: { accelerate: boolean, brake
   const curvature = angleDelta(yawOf(ahead.tangent), direction) / turnLook
   const offRoad = MathUtils.smoothstep(Math.abs(ride.offset), ROAD_HALF_WIDTH - 0.15, ROAD_HALF_WIDTH + 1.7)
   const mass = 70 + bike.mass
-  const speed = ride.speed
+  const airborne = ride.airHeight > 0 || ride.airVelocity > 0
+  if (airborne) {
+    ride.airVelocity -= 12.5 * dt
+    ride.airHeight = Math.max(0, ride.airHeight + ride.airVelocity * dt)
+    if (ride.airHeight === 0) {
+      ride.landing = clamp(-ride.airVelocity * 0.14, 0, 0.7)
+      ride.airVelocity = 0
+    }
+  }
   const compound = offRoad > 0.35 && tyre === 'road' ? 0.8 : tyreGrip(tyre)
   const friction = 9.81 * 0.76 * bike.grip * compound * weatherGrip(weather) * lerp(1, 0.57, offRoad)
   const steerInput = Number(input.left) - Number(input.right)
   ride.steer = damp(ride.steer, steerInput, 7.5, dt)
-  updateWheelContact(ride, offRoad > 0.24 || Math.abs(ride.lean) > 0.45 || (input.brake && ride.manoeuvre?.wheel === 'front'), held)
+  updateWheelContact(ride, airborne || offRoad > 0.24 || Math.abs(ride.lean) > 0.45 || (input.brake && ride.manoeuvre?.wheel === 'front'), held)
   const oneWheel = MathUtils.smoothstep(Math.abs(ride.lift), 0.045, 0.32)
 
   const grade = offRoad > 0.08
@@ -103,17 +120,34 @@ export function stepRide(ride: RideDynamics, input: { accelerate: boolean, brake
   ride.gradient = grade * 100
 
   const gravity = 9.81 * grade
-  const power = bike.pedalForce * 56
-  const pedal = input.accelerate && !input.brake ? Math.min(2.45, power / (mass * Math.max(2.8, speed))) : 0
+  // Give each turn a speed budget, including enough distance to slow for the next bend.
+  const localBendSpeed = Math.sqrt(friction * 1.2 / Math.max(0.001, Math.abs(curvature)))
+  let cornerSpeed = Math.min(localBendSpeed, bike.maxSpeed * (fullSpeed ? 1.48 : 1.16))
+  let previousYaw = direction
+  const lookDistance = clamp(ride.speed * ride.speed / 9, 24, 112)
+  for (let distance = 8; distance <= lookDistance; distance += 8) {
+    const nextYaw = yawOf(roadFrame(ride.progress + distance / trackLength).tangent)
+    const bend = Math.abs(angleDelta(nextYaw, previousYaw)) / 8
+    const bendSpeedSquared = friction * 1.2 / Math.max(0.001, bend)
+    cornerSpeed = Math.min(cornerSpeed, Math.sqrt(bendSpeedSquared + 9 * (distance - 8)))
+    previousYaw = nextYaw
+  }
+  const speed = Math.min(ride.speed, cornerSpeed + 0.8)
+  const power = bike.pedalForce * 155
+  const pedal = input.accelerate && !input.brake && !airborne
+    ? Math.min(fullSpeed ? 4.8 : 3.1, power / (mass * Math.max(2.8, speed)) + (fullSpeed ? 3.0 : 0.9))
+    : 0
   const rolling = lerp(0.14, 0.63, offRoad) + speed * lerp(0.01, 0.033, offRoad)
-  const drag = 0.245 * speed * speed / mass
-  const steerCurvature = ride.steer * sensitivity * 0.32 / (1 + (speed / 3.9) ** 2) * (1 - oneWheel * 0.50)
-  // Steering assistance follows the bend and gently straightens the bars when released.
-  const assistance = curvature - ride.heading * (1 - Math.abs(ride.steer) * 0.48) * 0.17 * bike.stability
-  const lateralDemand = (steerCurvature + assistance) * speed * speed
+  const drag = (fullSpeed ? 0.175 : 0.205) * speed * speed / mass
+  // Hold a line inside the bend. A held key targets a lane rather than adding yaw forever.
+  const line = ride.steer * ROAD_HALF_WIDTH * clamp(0.68 * sensitivity, 0.48, 0.83)
+  const targetOffset = lerp(1.65, line, Math.abs(ride.steer))
+  const targetHeading = clamp((targetOffset - ride.offset) * 1.9 / Math.max(3, speed), -0.58, 0.58)
+  const steeringDemand = (targetHeading - ride.heading) * speed * 4.2 * (1 - oneWheel * 0.5)
+  const curveDemand = curvature * speed * speed
   const rearLift = ride.manoeuvre?.wheel === 'rear' ? ride.manoeuvre : null
   const pivotBrake = rearLift && rearLift.time < 0.16 ? 2.1 : 0
-  const braking = input.brake && !rearLift ? bike.braking * 0.82 : pivotBrake
+  const braking = airborne ? 0 : input.brake && !rearLift ? bike.braking * 0.82 : pivotBrake
   const frontLift = ride.lift > 0 ? oneWheel : 0
   const rearWheelLift = ride.lift < 0 ? oneWheel : 0
   const loadTransfer = clamp(braking * 0.86 / (9.81 * 2.05), 0, 0.34)
@@ -128,14 +162,17 @@ export function stepRide(ride: RideDynamics, input: { accelerate: boolean, brake
   const corneringFrontShare = clamp(0.58 + loadTransfer * 0.30, 0.56, 0.70)
   const frontLateralLimit = Math.sqrt(Math.max(0, frontGrip * frontGrip - frontBrake * frontBrake))
   const rearLateralLimit = Math.sqrt(Math.max(0, rearGrip * rearGrip - rearBrake * rearBrake))
+  const lateralLimit = Math.min(frontLateralLimit / corneringFrontShare, rearLateralLimit / (1 - corneringFrontShare))
+  const availableSteering = Math.max(0, lateralLimit - Math.abs(curveDemand))
+  const lateralDemand = curveDemand + clamp(steeringDemand, -availableSteering, availableSteering) * (airborne ? 0.1 : 1)
   const frontLateral = clamp(lateralDemand * corneringFrontShare, -frontLateralLimit, frontLateralLimit)
   const rearLateral = clamp(lateralDemand * (1 - corneringFrontShare), -rearLateralLimit, rearLateralLimit)
   const lateralForce = frontLateral + rearLateral
   ride.tyreSlip = damp(ride.tyreSlip, Math.abs(lateralDemand - lateralForce), 9, dt)
-  ride.speed = clamp(speed + (gravity + pedal - rolling - drag - brake) * dt, 0, bike.maxSpeed)
+  ride.speed = clamp(speed + (gravity + pedal - rolling - drag - brake) * dt, 0, cornerSpeed)
   const forward = ride.speed * Math.cos(ride.heading)
   ride.metres += ride.speed * dt
-  ride.heading = clamp(ride.heading + (lateralForce / Math.max(speed, 0.8) - curvature * forward) * dt, -1.12, 1.12)
+  ride.heading = clamp(ride.heading + (lateralForce - curveDemand) / Math.max(speed, 0.8) * dt, -0.84, 0.84)
   ride.offset += ride.speed * Math.sin(ride.heading) * dt
   ride.progress = wrapProgress(ride.progress + forward * dt / trackLength)
   ride.lean = damp(ride.lean, clamp(Math.atan2(lateralForce, 9.81) - roadCamber(ride.progress), -0.65, 0.65), 8, dt)
@@ -164,4 +201,3 @@ export function stepRide(ride: RideDynamics, input: { accelerate: boolean, brake
   const drop = frame.point.y - groundHeight(ride.progress, ride.offset)
   if ((drop > 6 && speed > 2.5) || Math.abs(ride.offset) > 29) return 'You ran out of rideable shoulder.'
 }
-

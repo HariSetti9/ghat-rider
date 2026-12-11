@@ -3,6 +3,7 @@ export type GameStatus = 'idle' | 'riding' | 'paused' | 'crashed' | 'complete'
 export type CameraMode = 'first' | 'third' | 'phone'
 export type Weather = 'clear' | 'fog' | 'rain' | 'sunset' | 'night' | 'snow' | 'aurora'
 export type WheelLift = 'front' | 'rear'
+export type RideMode = 'free' | 'endless' | 'full-speed'
 export type BikeId = 'downhill' | 'trail' | 'road' | 'gravel' | 'classic'
 export type RouteId = 'araku' | 'falls'
 export type TyreId = 'all-terrain' | 'grip' | 'road'
@@ -29,6 +30,7 @@ export interface Settings {
 }
 
 export interface Telemetry {
+  hazardWarning: string
   speed: number
   distance: number
   remaining: number
@@ -40,4 +42,3 @@ export interface Telemetry {
   peakSpeed: number
   lift: number
 }
-

@@ -58,6 +58,7 @@ function MenuScreen({ openPanel }: { openPanel: (panel: Panel) => void }) {
         <p>No engine. No shortcuts.<br />Just you and the mountain.</p>
         <div className="menu-actions">
           <button className="primary-action" onClick={() => startRide()}><span>PLAY NOW</span><small>FREE RIDE · {routeName(routeId).toUpperCase()}</small></button>
+          <button className="full-speed-action" onClick={() => startRide('full-speed')}>FULL SPEED MODE</button>
           <div className="menu-action-row">
             <button onClick={() => startRide('endless')}>ENDLESS RIDE</button>
             <button onClick={() => openPanel('friends')}>RIDE WITH FRIENDS</button>
@@ -151,7 +152,7 @@ function SettingsScreen({ openPanel }: { openPanel: (panel: Panel) => void }) {
         <div className="section-heading"><span>RIDE CONFIGURATION</span><h2>SYSTEM<br />SETTINGS</h2></div>
         <div className="settings-columns">
           <div className="settings-group"><h3>GRAPHICS & WEATHER</h3><label className="select-row"><span>QUALITY</span><select value={settings.quality} onChange={(e) => setSettings({ quality: e.target.value as Quality })}>{['low', 'medium', 'high', 'ultra'].map((v) => <option key={v}>{v}</option>)}</select></label><div className="select-row"><span>WEATHER</span><button className="back-button" onClick={() => openPanel('weather')}>Choose preset</button></div><label className="toggle-row"><span>MOTION EFFECTS</span><input type="checkbox" checked={settings.motionEffects} onChange={(e) => setSettings({ motionEffects: e.target.checked })} /></label><RangeSetting label="ROAD FEEDBACK" value={settings.cameraShake} onChange={(cameraShake) => setSettings({ cameraShake })} /></div>
-          <div className="settings-group"><h3>CONTROLS</h3><RangeSetting label="STEERING" value={settings.steeringSensitivity} min={0.65} max={1.35} step={0.05} onChange={(steeringSensitivity) => setSettings({ steeringSensitivity })} /><p className="settings-note">Double-tap Up or Down and hold the second press for a wheel lift. Press M for music, S for settings, F for fullscreen, C for camera, or P to pause and resume.</p><button className="danger-button" onClick={reset}>RESET SAVED PROGRESS</button></div>
+          <div className="settings-group"><h3>CONTROLS</h3><RangeSetting label="STEERING" value={settings.steeringSensitivity} min={0.65} max={1.35} step={0.05} onChange={(steeringSensitivity) => setSettings({ steeringSensitivity })} /><p className="settings-note">Double tap Up to hop over logs. Double tap and hold Down to lift the rear wheel. Press M for music, S for settings, F for fullscreen, C for camera, or P to pause and resume.</p><button className="danger-button" onClick={reset}>RESET SAVED PROGRESS</button></div>
         </div>
       </section>
     </main>
@@ -160,7 +161,7 @@ function SettingsScreen({ openPanel }: { openPanel: (panel: Panel) => void }) {
 
 function HowToScreen() {
   return (
-    <main className="howto-screen screen-layer"><header className="topbar"><Brand /><BackButton /></header><section className="howto-content"><div className="section-heading"><span>FOUR KEYS. ONE MOUNTAIN.</span><h2>HOW TO<br />RIDE</h2></div><div className="key-layout"><div><kbd>↑</kbd><span><b>PEDAL</b>Build speed uphill. Gravity keeps you rolling downhill.</span></div><div><kbd>←</kbd><kbd>→</kbd><span><b>STEER & LEAN</b>Brake before hard turns. Fast steering can break traction.</span></div><div><kbd>↓</kbd><span><b>BRAKE</b>Wet roads and loose shoulders need earlier braking.</span></div></div><div className="ride-tips"><p><b>MOMENTUM MATTERS</b>Releasing accelerate does not stop the bicycle.</p><p><b>READ THE ROAD</b>Guardrails mark severe drops. Gravel shoulders slow the tyres.</p><p><b>RECOVER</b>After a crash, restart from your latest checkpoint.</p></div></section></main>
+    <main className="howto-screen screen-layer"><header className="topbar"><Brand /><BackButton /></header><section className="howto-content"><div className="section-heading"><span>FOUR KEYS. ONE MOUNTAIN.</span><h2>HOW TO<br />RIDE</h2></div><div className="key-layout"><div><kbd>↑</kbd><span><b>PEDAL</b>Build speed uphill. Gravity keeps you rolling downhill.</span></div><div><kbd>←</kbd><kbd>→</kbd><span><b>STEER & LEAN</b>Hold an arrow to choose your line through a bend.</span></div><div><kbd>↓</kbd><span><b>BRAKE</b>Wet roads and loose shoulders need earlier braking.</span></div></div><div className="ride-tips"><p><b>MOMENTUM MATTERS</b>Releasing accelerate does not stop the bicycle.</p><p><b>READ THE ROAD</b>Double tap Up to hop logs. Brake for deer and steer around fallen trees.</p><p><b>RECOVER</b>After a crash, restart from your latest checkpoint.</p></div></section></main>
   )
 }
 
@@ -199,7 +200,7 @@ function FullscreenButton({ className }: { className?: string }) {
 function LiftButton({ wheel, active }: { wheel: WheelLift, active: boolean }) {
   const setLift = useGameStore((s) => s.setWheelLift)
   const isActionKey = (key: string) => key === ' ' || key === 'Enter'
-  return <button data-lift-active={active} title={`Hold here or double-tap and hold ${wheel === 'front' ? 'Up' : 'Down'}`}
+  return <button data-lift-active={active} title={wheel === 'front' ? 'Hold to lift the front wheel' : 'Hold here or double tap and hold Down'}
     onPointerDown={(event) => {
       if (event.button !== 0) return
       event.currentTarget.setPointerCapture(event.pointerId)
@@ -226,6 +227,8 @@ function LiftButton({ wheel, active }: { wheel: WheelLift, active: boolean }) {
 
 function HUD({ openPanel }: { openPanel: (panel: Panel) => void }) {
   const endless = useGameStore((s) => s.endless)
+  const fullSpeed = useGameStore((s) => s.rideMode === 'full-speed')
+  const requestHop = useGameStore((s) => s.requestHop)
   const routeId = useGameStore((s) => s.routeId)
   const phase = useFriends((s) => s.phase)
   const riderCount = useFriends((s) => s.riders.length)
@@ -246,7 +249,7 @@ function HUD({ openPanel }: { openPanel: (panel: Panel) => void }) {
       </div></div>
       {!cinematic && <>
         <div className="speed-cluster"><span className="speed-value">{Math.round(telemetry.speed)}</span>
-          <div><b>KM/H</b><small>{telemetry.gradient >= 0 ? 'DESCENT' : 'CLIMB'} {Math.abs(telemetry.gradient).toFixed(1)}%</small></div>
+          <div><b>KM/H</b>{fullSpeed && <b>FULL SPEED</b>}<small>{telemetry.gradient >= 0 ? 'DESCENT' : 'CLIMB'} {Math.abs(telemetry.gradient).toFixed(1)}%</small></div>
         </div>
         <button className="progress-cluster route-widget" onClick={() => openPanel('map')} aria-label="Open route map">
           <RouteMap progress={telemetry.progress} endless={endless} routeId={routeId} />
@@ -256,13 +259,16 @@ function HUD({ openPanel }: { openPanel: (panel: Panel) => void }) {
             <small>{endless ? `LAP ${telemetry.lap}` : `CHECKPOINT ${telemetry.checkpoint + 1} / 5`}</small>
           </span>
         </button>
-        {warning && <div className="hairpin-warning">{warning.turn} hairpin <b>{warning.metres} m</b> · {warning.speed} km/h</div>}
         <div className="ride-progress"><i style={{ width: `${telemetry.progress * 100}%` }} /></div>
-        <div className="lift-controls" aria-label="Wheel lifts">
+        <div className="lift-controls" aria-label="Bike tricks">
           <LiftButton wheel="front" active={telemetry.lift > 0.09} />
           <LiftButton wheel="rear" active={telemetry.lift < -0.09} />
+          <button onClick={requestHop} title="Double tap Up or press here to jump">Hop <KeyHint>↑↑</KeyHint></button>
         </div>
       </>}
+      {telemetry.hazardWarning
+        ? <div className="hairpin-warning hazard-warning">{telemetry.hazardWarning}</div>
+        : !cinematic && warning && <div className="hairpin-warning">{warning.turn} hairpin <b>{warning.metres} m</b> · {warning.speed} km/h</div>}
       {cameraMode !== 'phone' && <button className="cinematic-toggle" onClick={() => setCinematic((v) => !v)}>{cinematic ? 'SHOW HUD' : 'CINEMATIC'}</button>}
     </div>
   )
@@ -281,6 +287,8 @@ function TouchControls() {
 }
 
 function RideModal() {
+  const rideMode = useGameStore((s) => s.rideMode)
+  const routeId = useGameStore((s) => s.routeId)
   const status = useGameStore((s) => s.status)
   const reason = useGameStore((s) => s.crashReason)
   const recover = useGameStore((s) => s.recover)
@@ -295,7 +303,7 @@ function RideModal() {
   const format = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`
   if (status === 'crashed') return <div className="ride-modal"><span>RIDE INTERRUPTED</span><h2>YOU LOST<br />THE LINE</h2><p>{reason}</p><div className="modal-actions"><button className="primary-action compact" onClick={recover}><span>RECOVER</span><small>CHECKPOINT {telemetry.checkpoint + 1}</small></button><button onClick={() => setScreen('menu')}>RETURN TO MENU</button></div></div>
   if (status === 'paused') return <div className="ride-modal"><span>RIDE PAUSED</span><h2>MOUNTAIN<br />WAITS</h2><div className="modal-actions"><button className="primary-action compact" aria-keyshortcuts="P" onClick={resume}><span>RESUME <KeyHint>P</KeyHint></span><small>CONTINUE DESCENT</small></button><button onClick={recover}>RESTART CHECKPOINT</button><button onClick={() => setScreen('menu')}>RETURN TO MENU</button></div></div>
-  if (status === 'complete') return <div className="ride-modal complete"><span>ARAKU VALLEY · COMPLETE</span><h2>EDGE<br />CONQUERED</h2><dl><div><dt>TIME</dt><dd>{format(finishTime)}</dd></div><div><dt>BEST</dt><dd>{format(bestTime)}</dd></div><div><dt>MAX SPEED</dt><dd>{Math.round(telemetry.peakSpeed)} KM/H</dd></div><div><dt>CRASHES</dt><dd>{crashes}</dd></div></dl><div className="modal-actions"><button className="primary-action compact" onClick={() => startRide()}><span>RIDE AGAIN</span><small>FREE RIDE</small></button><button onClick={() => setScreen('menu')}>RETURN TO MENU</button></div></div>
+  if (status === 'complete') return <div className="ride-modal complete"><span>{routeName(routeId).toUpperCase()} · COMPLETE</span><h2>EDGE<br />CONQUERED</h2><dl><div><dt>TIME</dt><dd>{format(finishTime)}</dd></div><div><dt>BEST</dt><dd>{format(bestTime)}</dd></div><div><dt>MAX SPEED</dt><dd>{Math.round(telemetry.peakSpeed)} KM/H</dd></div><div><dt>CRASHES</dt><dd>{crashes}</dd></div></dl><div className="modal-actions"><button className="primary-action compact" onClick={() => startRide(rideMode)}><span>RIDE AGAIN</span><small>{rideMode === 'full-speed' ? 'FULL SPEED' : 'FREE RIDE'}</small></button><button onClick={() => setScreen('menu')}>RETURN TO MENU</button></div></div>
   return null
 }
 
@@ -361,4 +369,3 @@ export function Interface() {
     {panel === 'map' && <MapPanel onClose={closePanel} />}
   </div>
 }
-

@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
-import type { BikeId, CameraMode, GameStatus, RouteId, Screen, Settings, Telemetry, TyreId, WheelLift } from '../types'
+import type { BikeId, CameraMode, GameStatus, RideMode, RouteId, Screen, Settings, Telemetry, TyreId, WheelLift } from '../types'
 import { ROUTE_KM, setActiveRoute } from '../game/track'
 
 type InputName = 'accelerate' | 'brake' | 'left' | 'right'
@@ -9,6 +9,8 @@ interface GameState {
   screen: Screen
   status: GameStatus
   endless: boolean
+  rideMode: RideMode
+  hopRequest: number
   cameraMode: CameraMode
   selectedBike: BikeId
   routeId: RouteId
@@ -25,7 +27,8 @@ interface GameState {
   trick: { wheel: WheelLift; id: number; held: boolean } | null
   settings: Settings
   setScreen: (screen: Screen) => void
-  startRide: (mode?: 'free' | 'endless') => void
+  startRide: (mode?: RideMode) => void
+  requestHop: () => void
   pause: () => void
   resume: () => void
   crash: (reason: string) => void
@@ -46,6 +49,7 @@ interface GameState {
 }
 
 const defaultTelemetry: Telemetry = {
+  hazardWarning: '',
   speed: 0,
   distance: 0,
   remaining: ROUTE_KM,
@@ -74,6 +78,8 @@ export const useGameStore = create<GameState>()(
       screen: 'menu',
       status: 'idle',
       endless: false,
+      rideMode: 'free',
+      hopRequest: 0,
       cameraMode: 'first',
       selectedBike: 'trail',
       routeId: 'araku',
@@ -93,10 +99,12 @@ export const useGameStore = create<GameState>()(
       startRide: (mode = 'free') => set({
         screen: 'playing', status: 'riding', telemetry: { ...defaultTelemetry, remaining: ROUTE_KM },
         endless: mode === 'endless',
+        rideMode: mode,
         input: { accelerate: false, brake: false, left: false, right: false },
         crashCount: 0, crashReason: '', runStartedAt: performance.now(), finishTime: 0, trick: null,
         recoveryNonce: get().recoveryNonce + 1,
       }),
+      requestHop: () => get().status === 'riding' && set((state) => ({ hopRequest: state.hopRequest + 1 })),
       pause: () => get().status === 'riding' && set({ status: 'paused', trick: null, input: { accelerate: false, brake: false, left: false, right: false } }),
       resume: () => get().status === 'paused' && set({ status: 'riding' }),
       crash: (crashReason) => get().status === 'riding' && set((state) => ({
@@ -160,4 +168,3 @@ export const useGameStore = create<GameState>()(
     },
   ),
 )
-

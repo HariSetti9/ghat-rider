@@ -27,15 +27,18 @@ export default function App() {
       const game = useGameStore.getState()
       if (active && !event.repeat && (input === 'accelerate' || input === 'brake')) {
         if (event.timeStamp - tapped[input] < 310) {
-          liftKey = input
-          game.setWheelLift(input === 'accelerate' ? 'front' : 'rear', true)
+          if (input === 'accelerate') game.requestHop()
+          else {
+            liftKey = input
+            game.setWheelLift('rear', true)
+          }
           tapped[input] = -1000
         } else {
           tapped[input] = event.timeStamp
         }
       }
       if (!active && input === liftKey) {
-        game.setWheelLift(input === 'accelerate' ? 'front' : 'rear', false)
+        game.setWheelLift('rear', false)
         liftKey = null
       }
       game.setInput(input, active)

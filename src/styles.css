@@ -281,6 +281,15 @@ kbd { min-width: 46px; height: 46px; display: grid; place-items: center; border:
   font-size: .79rem; text-transform: capitalize;
 }
 .hairpin-warning b { margin-left: 4px; }
+.hazard-warning {
+  color: #fff2cf;
+  background: #422b16f2;
+  border-color: #e9b765;
+  text-align: center;
+  text-transform: uppercase;
+  pointer-events: none;
+}
+.menu-actions .full-speed-action { color: var(--amber-bright); }
 .lift-controls {
   position: absolute;
   left: 24px;
@@ -374,4 +383,3 @@ kbd { min-width: 46px; height: 46px; display: grid; place-items: center; border:
 }
 
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
-

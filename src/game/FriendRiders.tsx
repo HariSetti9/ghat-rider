@@ -21,7 +21,7 @@ function Friend({ id, color, bikeId }: { id: string; color: string; bikeId: Bike
     }
     const frame = roadFrame(pose.progress)
     memo.copy(frame.point).addScaledVector(frame.side, pose.offset)
-    memo.y = groundHeight(pose.progress, pose.offset) + contactOffset(pose.lift)
+    memo.y = groundHeight(pose.progress, pose.offset) + contactOffset(pose.lift) + pose.airHeight
     const blend = !group.current.visible || group.current.position.distanceToSquared(memo) > 160 ? 1 : 1 - Math.exp(-12 * dt)
     group.current.position.lerp(memo, blend)
     const rotation = group.current.rotation
@@ -42,4 +42,3 @@ export function FriendRiders() {
   const visible = useGameStore((state) => state.screen === 'playing' && state.endless)
   return visible ? riders.map((rider) => <Friend key={rider.id} id={rider.id} color={rider.color} bikeId={rider.bikeId} />) : null
 }
-

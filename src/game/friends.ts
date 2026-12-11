@@ -73,6 +73,7 @@ function readPose(value: unknown): NetworkPose | null {
     progress, offset: limit(offset, 38), speed: Math.max(0, limit(speed, 30)),
     heading: limit(heading, 1.5), steer: limit(steer, 1), lean: limit(lean, 0.9), fall: limit(fall, 1.5),
     lift: limit(pose.lift, 0.65), landing: Math.max(0, limit(pose.landing, 0.8)),
+    airHeight: Math.max(0, limit(pose.airHeight, 1)),
     forkCompression: Math.max(0, limit(pose.forkCompression, 0.55)), rearCompression: Math.max(0, limit(pose.rearCompression, 0.5)),
     pedal: pose.pedal === true, brake: pose.brake === true,
   }
@@ -225,4 +226,3 @@ export async function openRoom(displayName: string, code?: string, attempt = 0) 
     if (generation === stage) leaveRoom('This browser could not start multiplayer. Try a browser with WebRTC support.')
   }
 }
-
