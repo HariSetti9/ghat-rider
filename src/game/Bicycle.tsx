@@ -162,12 +162,6 @@ export function BicycleController() {
     const followCockpit = cockpit && !resetPresentation.current && !fallTilt
     vertical.current = followCockpit ? THREE.MathUtils.damp(vertical.current, surface, 13, dt) : surface
     ridePosition.y = vertical.current + contactOffset(lift) + airHeight
-    // Smooth the visible pose between physics steps, with the camera sharing the same pose.
-    if (followCockpit) {
-      const blend = 1 - Math.exp(-24 * dt)
-      ridePosition.x = THREE.MathUtils.lerp(group.current.position.x, ridePosition.x, blend)
-      ridePosition.z = THREE.MathUtils.lerp(group.current.position.z, ridePosition.z, blend)
-    }
     group.current.position.copy(ridePosition)
     const bodyPitch = Math.asin(tangent.y) + lift + fallTilt * 0.2
     const bodyRoll = fallTilt ? (current.offset < 0 ? -fallTilt : fallTilt) : cockpit ? 0 : lean
