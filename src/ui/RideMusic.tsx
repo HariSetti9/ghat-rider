@@ -14,14 +14,15 @@ export function RideMusic({ open, blocked, onClose }: { open: boolean; blocked: 
   const [url, setUrl] = useState('')
   const [message, setMessage] = useState('')
   const [repeat, setRepeat] = useState(false)
+  const [minimized, setMinimized] = useState(false)
   const [pageVisible, setPageVisible] = useState(!document.hidden)
   const close = useRef<HTMLButtonElement>(null)
   const screen = useGameStore((state) => state.screen)
   const camera = useGameStore((state) => state.cameraMode)
   const track = queue[index]
   const stream = track?.embed
-  const showEmbed = pageVisible && Boolean(stream) && !blocked && (open || screen === 'playing')
-  const playerMode = open ? 'configuring' : 'docked'
+  const showEmbed = pageVisible && Boolean(stream) && !blocked && (open || screen === 'playing') && !minimized
+  const playerMode = open ? 'configuring' : camera === 'third' ? 'docked' : 'cockpit'
 
   useEffect(() => {
     if (!open) return
@@ -66,6 +67,7 @@ export function RideMusic({ open, blocked, onClose }: { open: boolean; blocked: 
 
   function select(next: number) {
     setIndex(next)
+    setMinimized(false)
     setMessage('')
   }
 
@@ -99,6 +101,7 @@ export function RideMusic({ open, blocked, onClose }: { open: boolean; blocked: 
     videoPositions.current.clear()
     setQueue([])
     setIndex(0)
+    setMinimized(false)
     setMessage('')
   }
 
@@ -106,7 +109,7 @@ export function RideMusic({ open, blocked, onClose }: { open: boolean; blocked: 
   const next = index + 1 < queue.length ? () => select(index + 1) : undefined
   return <div role={open ? 'dialog' : undefined} aria-modal={open || undefined} aria-labelledby={open ? 'music-title' : undefined}
     onKeyDown={(event) => { if (open && event.key === 'Escape') onClose() }}>
-    <div className={stream ? 'feature-overlay music-overlay with-stream' : 'feature-overlay music-overlay'} hidden={!open}>
+    <div className={showEmbed ? 'feature-overlay music-overlay with-stream' : 'feature-overlay music-overlay'} hidden={!open}>
       <section className="feature-panel">
         <header><h2 id="music-title">Ride music</h2><button ref={close} onClick={onClose}>Back to game</button></header>
         <label className="feature-label">Audio files from your device
@@ -126,7 +129,8 @@ export function RideMusic({ open, blocked, onClose }: { open: boolean; blocked: 
           </label>
           <button type="submit">Add link</button>
         </form>
-        <p>YouTube plays in the corner during a ride. Choose a device file or direct audio link to ride without a video player.</p>
+        <p>Minimize pauses an embedded player. Device files and direct audio links keep playing when you close this panel.</p>
+        {stream && minimized && <button onClick={() => setMinimized(false)}>Restore {stream.service} player</button>}
         {queue.length > 0 && <div className="music-transport">
           <label className="feature-label">Play queue
             <select value={index} onChange={(event) => select(Number(event.target.value))}>
@@ -153,8 +157,7 @@ export function RideMusic({ open, blocked, onClose }: { open: boolean; blocked: 
         aria-label={`${stream.service} ride player`}>
         <div className="phone-title">
           <span>{stream.service}</span>
-          {!open && camera === 'phone' && <button onClick={() => useGameStore.getState().setCamera('first')}>Ride view</button>}
-          {!open && camera !== 'phone' && <button onClick={() => useGameStore.getState().setCamera('phone')}>Phone view</button>}
+          <button onClick={() => setMinimized(true)} title="Hide the video player and pause playback">Minimize</button>
         </div>
         {stream.service === 'YouTube' ? <YouTubeScreen key={index}
           source={stream.source} playlist={stream.kind === 'playlist'} position={videoPositions.current.get(track)}
@@ -165,5 +168,9 @@ export function RideMusic({ open, blocked, onClose }: { open: boolean; blocked: 
           </div>}
       </aside>
     )}
+    {!open && !blocked && screen === 'playing' && minimized && stream &&
+      <button className="restore-player" onClick={() => setMinimized(false)} aria-label={`Restore ${stream.service} player`}>
+        Show player
+      </button>}
   </div>
 }
