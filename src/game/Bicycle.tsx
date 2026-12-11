@@ -2,7 +2,7 @@ import { useFrame, useThree } from '@react-three/fiber'
 import { useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { useGameStore } from '../store/useGameStore'
-import { bikes, finishProgress, roadFrame, ROUTE_KM, START_PROGRESS, terrainHeightAt, trackLength, yawOf } from './track'
+import { bikes, finishProgress, ROAD_HALF_WIDTH, roadFrame, ROUTE_KM, START_PROGRESS, terrainHeightAt, trackLength, yawOf } from './track'
 import { BikeModel, type BikeMotion } from './BikeModel'
 import { angleDelta, contactOffset, groundHeight, makeRide, RIDE_STEP, stepRide, tryHop, tryWheelLift } from './dynamics'
 import { advanceHazards, makeHazards, hazardElapsed } from './hazards'
@@ -115,7 +115,8 @@ export function BicycleController() {
       fall.current += dt
       crashSlide.current = THREE.MathUtils.damp(crashSlide.current, 0, 3.8, dt)
       current.progress = Math.min(store.endless ? 0.99999 : finishProgress, current.progress + crashSlide.current * dt / trackLength)
-      current.offset += crashSlide.current * Math.sin(current.heading) * dt
+      const edge = ROAD_HALF_WIDTH - 0.3
+      current.offset = THREE.MathUtils.clamp(current.offset + crashSlide.current * Math.sin(current.heading) * dt, -edge, edge)
       current.speed = crashSlide.current
       current.lift = THREE.MathUtils.damp(current.lift, 0, 4.6, dt)
       current.airHeight = THREE.MathUtils.damp(current.airHeight, 0, 12, dt)
