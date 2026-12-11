@@ -131,6 +131,8 @@ kbd { min-width: 46px; height: 46px; display: grid; place-items: center; border:
 .touch-controls { display: none; position: absolute; left: 18px; right: 18px; bottom: 19px; justify-content: space-between; align-items: flex-end; pointer-events: none; }
 .touch-controls > div { display: flex; gap: 10px; align-items: flex-end; }.touch-controls button { border: 1px solid rgba(255,255,255,.38); background: rgba(8,15,12,.43); backdrop-filter: blur(5px); border-radius: 50%; width: 68px; height: 68px; font-family: 'Barlow Condensed'; font-weight: 700; letter-spacing: .06em; font-size: .66rem; touch-action: none; pointer-events: auto; }
 .touch-controls button:active { background: rgba(210,163,70,.72); color: #111; transform: scale(.94); }.touch-controls .touch-accelerate { width: 82px; height: 82px; border-color: rgba(210,163,70,.75); }.touch-controls .touch-brake { width: 62px; height: 62px; }
+.touch-pedal-stack { display: grid; justify-items: center; gap: 8px; }
+.touch-controls .touch-hop { width: 54px; height: 54px; border-color: var(--amber-bright); }
 
 .ride-modal { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; padding-left: 10vw; background: linear-gradient(90deg, rgba(7,12,10,.9), rgba(7,12,10,.54) 50%, transparent); backdrop-filter: blur(2px); }
 .ride-modal > span { color: var(--amber-bright); font-family: 'Barlow Condensed'; letter-spacing: .24em; font-size: .71rem; }.ride-modal h2 { font-size: clamp(4rem, 7vw, 7rem); margin: 12px 0 16px; }.ride-modal p { color: rgba(255,255,255,.64); font-size: .83rem; }.modal-actions { display: grid; width: 310px; gap: 1px; background: var(--line); margin-top: 16px; }.modal-actions > button { min-height: 47px; }.ride-modal dl { display: grid; grid-template-columns: repeat(4, 120px); gap: 1px; background: var(--line); width: max-content; }.ride-modal dl div { background: rgba(8,14,11,.8); padding: 12px; }.ride-modal dl dd { font-size: 1.3rem; }
@@ -371,12 +373,9 @@ kbd { min-width: 46px; height: 46px; display: grid; place-items: center; border:
   .selection-content { grid-template-columns: .65fr 1.35fr; gap: 4vw; }.route-details { grid-column: 1 / 3; border: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; column-gap: 25px; }.route-details h3, .route-details > p { grid-column: 1; }.route-details dl { grid-column: 2; grid-row: 2 / 5; }.garage-panel { grid-template-columns: 260px 1fr 300px; padding-left: 4vw; padding-right: 4vw; }.settings-content { grid-template-columns: 1fr; gap: 30px; }.settings-columns { grid-template-columns: repeat(3, 1fr); }.settings-group:last-child { grid-column: auto; }
 }
 
-@media (hover: none), (pointer: coarse) {
-  .touch-controls { display: flex; }.speed-cluster { bottom: 108px; }.progress-cluster { bottom: 105px; }.cinematic-toggle { bottom: 100px; }
-}
-
-@media (max-width: 900px) {
-  .touch-controls { display: flex; }.speed-cluster { bottom: 108px; }.progress-cluster { bottom: 105px; }.cinematic-toggle { bottom: 100px; }
+@media (hover: none), (pointer: coarse), (max-width: 900px) {
+  .touch-controls { display: flex; }.speed-cluster { bottom: 108px; }.progress-cluster { bottom: 171px; }.cinematic-toggle { bottom: 100px; }
+  .lift-controls .keyboard-hop { display: none; }
 }
 
 @media (max-width: 720px) {

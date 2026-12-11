@@ -263,7 +263,7 @@ function HUD({ openPanel }: { openPanel: (panel: Panel) => void }) {
         <div className="lift-controls" aria-label="Bike tricks">
           <LiftButton wheel="front" active={telemetry.lift > 0.09} />
           <LiftButton wheel="rear" active={telemetry.lift < -0.09} />
-          <button onClick={requestHop} title="Press Up and Down together or double tap Up to jump">Hop <KeyHint>↑+↓</KeyHint></button>
+          <button className="keyboard-hop" onClick={requestHop} title="Press Up and Down together or double tap Up to jump">Hop <KeyHint>↑+↓</KeyHint></button>
         </div>
       </>}
       {telemetry.hazardWarning
@@ -283,7 +283,21 @@ function TouchButton({ input, label }: { input: InputName, label: string }) {
 }
 
 function TouchControls() {
-  return <div className="touch-controls"><div><TouchButton input="left" label="LEFT" /><TouchButton input="right" label="RIGHT" /></div><div><TouchButton input="brake" label="BRAKE" /><TouchButton input="accelerate" label="PEDAL" /></div></div>
+  const requestHop = useGameStore((s) => s.requestHop)
+  return <div className="touch-controls">
+    <div><TouchButton input="left" label="LEFT" /><TouchButton input="right" label="RIGHT" /></div>
+    <div>
+      <TouchButton input="brake" label="BRAKE" />
+      <div className="touch-pedal-stack">
+        <button className="touch-hop" onPointerDown={(event) => {
+          if (event.button !== 0) return
+          event.preventDefault()
+          requestHop()
+        }} onClick={(event) => { if (event.detail === 0) requestHop() }}>HOP</button>
+        <TouchButton input="accelerate" label="PEDAL" />
+      </div>
+    </div>
+  </div>
 }
 
 function RideModal() {
