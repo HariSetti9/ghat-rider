@@ -10,6 +10,7 @@ export interface RideDynamics {
   progress: number
   offset: number
   heading: number
+  lateralSpeed: number
   steer: number
   speed: number
   lean: number
@@ -29,7 +30,7 @@ export interface RideDynamics {
 
 export function makeRide(progress = START_PROGRESS): RideDynamics {
   return {
-    progress, offset: 1.65, heading: 0, steer: 0, speed: 0, lean: 0,
+    progress, offset: 1.65, heading: 0, lateralSpeed: 0, steer: 0, speed: 0, lean: 0,
     tyreSlip: 0, skidTime: 0, gradient: 0, metres: 0,
     lift: 0, liftVelocity: 0, landing: 0, forkCompression: 0, rearCompression: 0,
     airHeight: 0, airVelocity: 0, manoeuvre: null,
@@ -123,14 +124,15 @@ export function stepRide(ride: RideDynamics, input: { accelerate: boolean, brake
 
   const gravity = 9.81 * grade
   // Give each turn a speed budget, including enough distance to slow for the next bend.
-  const localBendSpeed = Math.sqrt(friction * 1.2 / Math.max(0.001, Math.abs(curvature)))
+  const bendGrip = friction * (steerInput === 0 ? 1.2 : 0.9)
+  const localBendSpeed = Math.sqrt(bendGrip / Math.max(0.001, Math.abs(curvature)))
   let cornerSpeed = Math.min(localBendSpeed, bike.maxSpeed * (fullSpeed ? 1.64 : 1.26))
   let previousYaw = direction
   const lookDistance = clamp(ride.speed * ride.speed / 9, 24, 112)
   for (let distance = 8; distance <= lookDistance; distance += 8) {
     const nextYaw = yawOf(roadFrame(ride.progress + distance / trackLength).tangent)
     const bend = Math.abs(angleDelta(nextYaw, previousYaw)) / 8
-    const bendSpeedSquared = friction * 1.2 / Math.max(0.001, bend)
+    const bendSpeedSquared = bendGrip / Math.max(0.001, bend)
     cornerSpeed = Math.min(cornerSpeed, Math.sqrt(bendSpeedSquared + 9 * (distance - 8)))
     previousYaw = nextYaw
   }
@@ -141,11 +143,12 @@ export function stepRide(ride: RideDynamics, input: { accelerate: boolean, brake
     : 0
   const rolling = lerp(0.14, 0.63, offRoad) + speed * lerp(0.01, 0.033, offRoad)
   const drag = (fullSpeed ? 0.155 : 0.185) * speed * speed / mass
-  // Hold a line inside the bend. A held key targets a lane rather than adding yaw forever.
-  const line = ride.steer * ROAD_HALF_WIDTH * clamp(0.68 * sensitivity, 0.48, 0.83)
-  const targetOffset = lerp(ride.offset, line, Math.abs(ride.steer))
-  const targetHeading = clamp((targetOffset - ride.offset) * 1.9 / Math.max(3, speed), -0.58, 0.58)
-  const steeringDemand = (targetHeading - ride.heading) * speed * 4.2 * (1 - oneWheel * 0.5)
+  const roadEdge = ROAD_HALF_WIDTH - 0.55
+  const edgeRoom = roadEdge - steerInput * ride.offset
+  // An arrow requests sideways speed relative to the road, even through a bend.
+  const targetLateralSpeed = steerInput * Math.min(speed * 0.38, 3.4)
+    * sensitivity * MathUtils.smoothstep(edgeRoom, 0, 1.15)
+  const steeringDemand = (targetLateralSpeed - ride.lateralSpeed) * 8
   const curveDemand = curvature * speed * speed
   const rearLift = ride.manoeuvre?.wheel === 'rear' ? ride.manoeuvre : null
   const pivotBrake = rearLift && rearLift.time < 0.16 ? 2.1 : 0
@@ -172,15 +175,24 @@ export function stepRide(ride: RideDynamics, input: { accelerate: boolean, brake
   const lateralForce = frontLateral + rearLateral
   ride.tyreSlip = damp(ride.tyreSlip, Math.abs(lateralDemand - lateralForce), 9, dt)
   ride.speed = clamp(speed + (gravity + pedal - rolling - drag - brake) * dt, 0, cornerSpeed)
-  const forward = ride.speed * Math.cos(ride.heading)
+  if (steerInput === 0) {
+    // Stop changing lanes on release while letting the visible bike straighten smoothly.
+    ride.lateralSpeed = 0
+    ride.heading = damp(ride.heading, 0, 12, dt)
+  } else {
+    const movingWithInput = ride.lateralSpeed * steerInput > 0
+    const response = (6 + clamp(availableSteering, 0, 4)) * (airborne ? 0.4 : 1 - oneWheel * 0.4)
+    ride.lateralSpeed = damp(movingWithInput ? ride.lateralSpeed : 0, targetLateralSpeed, response, dt)
+    const nextOffset = ride.offset + ride.lateralSpeed * dt
+    // Use the existing road edge as the hard limit. The softer target leaves tire clearance.
+    const boundedOffset = clamp(nextOffset, -ROAD_HALF_WIDTH + 0.3, ROAD_HALF_WIDTH - 0.3)
+    if (boundedOffset !== nextOffset) ride.lateralSpeed = 0
+    ride.offset = boundedOffset
+    const visualHeading = Math.atan2(ride.lateralSpeed, Math.max(5, ride.speed))
+    ride.heading = damp(ride.heading, visualHeading, 11, dt)
+  }
+  const forward = Math.sqrt(Math.max(0, ride.speed * ride.speed - ride.lateralSpeed * ride.lateralSpeed))
   ride.metres += ride.speed * dt
-  ride.heading = clamp(ride.heading + (lateralForce - curveDemand) / Math.max(speed, 0.8) * dt, -0.84, 0.84)
-  const roadEdge = ROAD_HALF_WIDTH - 0.3
-  // Stay on the chosen line on release. Smooth out the visual heading separately.
-  if (steerInput === 0) ride.heading = damp(ride.heading, 0, 14, dt)
-  const nextOffset = steerInput === 0 ? ride.offset : ride.offset + ride.speed * Math.sin(ride.heading) * dt
-  ride.offset = clamp(nextOffset, -roadEdge, roadEdge)
-  if (ride.offset !== nextOffset) ride.heading = 0
   ride.progress = wrapProgress(ride.progress + forward * dt / trackLength)
   ride.lean = damp(ride.lean, clamp(Math.atan2(lateralForce, 9.81) - roadCamber(ride.progress), -0.65, 0.65), 8, dt)
 
