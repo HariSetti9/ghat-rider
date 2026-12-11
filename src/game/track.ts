@@ -153,7 +153,7 @@ function makeRailZones(route: RouteId) {
 }
 
 function setActiveTrack(route: RouteId) {
-  if (route === activeRouteId && trackSamples.length) return
+  if (route === activeRouteId && initialized) return
   const spec = routeSpecs[route]
   activeRouteId = route
   roadWidth = ROAD_HALF_WIDTH = spec.width
