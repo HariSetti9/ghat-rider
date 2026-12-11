@@ -158,6 +158,7 @@ export function BicycleController() {
     const airPitch = airHeight * THREE.MathUtils.clamp(current.airVelocity * 0.022, -0.08, 0.08)
     const lift = screen === 'playing' ? current.lift + airPitch : 0
     const cockpit = screen === 'playing' && cameraMode !== 'third'
+    const bodyYaw = cockpit ? yawOf(tangent) + current.heading * 0.4 : yaw
     const followCockpit = cockpit && !resetPresentation.current && !fallTilt
     vertical.current = followCockpit ? THREE.MathUtils.damp(vertical.current, surface, 13, dt) : surface
     ridePosition.y = vertical.current + contactOffset(lift) + airHeight
@@ -169,14 +170,14 @@ export function BicycleController() {
     }
     group.current.position.copy(ridePosition)
     const bodyPitch = Math.asin(tangent.y) + lift + fallTilt * 0.2
-    const bodyRoll = fallTilt ? (current.offset < 0 ? -fallTilt : fallTilt) : lean
+    const bodyRoll = fallTilt ? (current.offset < 0 ? -fallTilt : fallTilt) : cockpit ? 0 : lean
     if (followCockpit) {
       group.current.rotation.set(
         THREE.MathUtils.damp(group.current.rotation.x, bodyPitch, 10, dt),
-        group.current.rotation.y + angleDelta(yaw, group.current.rotation.y) * (1 - Math.exp(-18 * dt)),
-        THREE.MathUtils.damp(group.current.rotation.z, bodyRoll * 0.34, 8, dt), 'YXZ')
+        group.current.rotation.y + angleDelta(bodyYaw, group.current.rotation.y) * (1 - Math.exp(-18 * dt)),
+        THREE.MathUtils.damp(group.current.rotation.z, bodyRoll, 10, dt), 'YXZ')
     } else {
-      group.current.rotation.set(bodyPitch, yaw, bodyRoll, 'YXZ')
+      group.current.rotation.set(bodyPitch, bodyYaw, bodyRoll, 'YXZ')
     }
     resetPresentation.current = false
 

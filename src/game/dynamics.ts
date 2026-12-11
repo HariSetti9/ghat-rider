@@ -10,6 +10,7 @@ export interface RideDynamics {
   progress: number
   offset: number
   heading: number
+  lateralSpeed: number
   steer: number
   speed: number
   lean: number
@@ -29,7 +30,7 @@ export interface RideDynamics {
 
 export function makeRide(progress = START_PROGRESS): RideDynamics {
   return {
-    progress, offset: 1.65, heading: 0, steer: 0, speed: 0, lean: 0,
+    progress, offset: 1.65, heading: 0, lateralSpeed: 0, steer: 0, speed: 0, lean: 0,
     tyreSlip: 0, skidTime: 0, gradient: 0, metres: 0,
     lift: 0, liftVelocity: 0, landing: 0, forkCompression: 0, rearCompression: 0,
     airHeight: 0, airVelocity: 0, manoeuvre: null,
@@ -139,11 +140,11 @@ export function stepRide(ride: RideDynamics, input: { accelerate: boolean, brake
     : 0
   const rolling = 0.14 + speed * 0.01
   const drag = (fullSpeed ? 0.155 : 0.185) * speed * speed / mass
-  // Hold a line inside the bend. A held key targets a lane rather than adding yaw forever.
-  const line = Math.sign(ride.steer) * (ROAD_HALF_WIDTH - 1.0)
-  const targetOffset = lerp(1.65, line, Math.min(1, Math.abs(ride.steer) * sensitivity))
-  const targetHeading = clamp((targetOffset - ride.offset) * 1.9 / Math.max(3, speed), -0.58, 0.58)
-  const steeringDemand = (targetHeading - ride.heading) * speed * 4.2 * (1 - oneWheel * 0.5)
+  const edge = ROAD_HALF_WIDTH - 0.3
+  const edgeClearance = edge - Math.sign(steerInput) * ride.offset
+  const edgeRoom = MathUtils.smoothstep(edgeClearance, 0, 1.35)
+  const targetLateralSpeed = steerInput * Math.min(speed * 0.32, 2.8) * sensitivity * edgeRoom
+  const steeringDemand = (targetLateralSpeed - ride.lateralSpeed) * 11 * (1 - oneWheel * 0.5)
   const curveDemand = curvature * speed * speed
   const rearLift = ride.manoeuvre?.wheel === 'rear' ? ride.manoeuvre : null
   const pivotBrake = rearLift && rearLift.time < 0.16 ? 2.1 : 0
@@ -168,17 +169,21 @@ export function stepRide(ride: RideDynamics, input: { accelerate: boolean, brake
   const frontLateral = clamp(lateralDemand * corneringFrontShare, -frontLateralLimit, frontLateralLimit)
   const rearLateral = clamp(lateralDemand * (1 - corneringFrontShare), -rearLateralLimit, rearLateralLimit)
   const lateralForce = frontLateral + rearLateral
-  const edge = ROAD_HALF_WIDTH - 0.3
   const edgeAssist = MathUtils.smoothstep(Math.abs(ride.offset), ROAD_HALF_WIDTH - 1.25, edge)
   ride.tyreSlip = damp(ride.tyreSlip, Math.abs(lateralDemand - lateralForce) * (1 - edgeAssist), 9, dt)
   ride.speed = clamp(speed + (gravity + pedal - rolling - drag - brake) * dt, 0, cornerSpeed)
+  const steeringRate = steerInput === 0 || steerInput * ride.lateralSpeed < 0
+    ? 15
+    : clamp(availableSteering / 0.55, 2.5, 10)
+  ride.lateralSpeed = damp(ride.lateralSpeed, targetLateralSpeed, steeringRate * (airborne ? 0.4 : 1), dt)
+  ride.lateralSpeed = clamp(ride.lateralSpeed, -ride.speed * 0.4, ride.speed * 0.4)
+  const nextOffset = ride.offset + ride.lateralSpeed * dt
+  ride.offset = clamp(nextOffset, -edge, edge)
+  if (nextOffset !== ride.offset) ride.lateralSpeed = 0
+  // Heading follows the line change visually. It does not feed back into lateral travel.
+  ride.heading = Math.atan2(ride.lateralSpeed, Math.max(3, ride.speed))
   const forward = ride.speed * Math.cos(ride.heading)
   ride.metres += ride.speed * dt
-  ride.heading = clamp(ride.heading + (lateralForce - curveDemand) / Math.max(speed, 0.8) * dt, -0.84, 0.84)
-  const lateralTravel = ride.speed * Math.sin(ride.heading) * dt
-  const movingOutward = lateralTravel * Math.sign(ride.offset) > 0
-  if (movingOutward) ride.heading = damp(ride.heading, 0, 14 * edgeAssist, dt)
-  ride.offset = clamp(ride.offset + lateralTravel * (movingOutward ? 1 - edgeAssist : 1), -edge, edge)
   ride.progress = wrapProgress(ride.progress + forward * dt / trackLength)
   ride.lean = damp(ride.lean, clamp(Math.atan2(lateralForce, 9.81) - roadCamber(ride.progress), -0.65, 0.65), 8, dt)
 
