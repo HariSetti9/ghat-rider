@@ -143,7 +143,7 @@ export function stepRide(ride: RideDynamics, input: { accelerate: boolean, brake
   const drag = (fullSpeed ? 0.155 : 0.185) * speed * speed / mass
   // Hold a line inside the bend. A held key targets a lane rather than adding yaw forever.
   const line = ride.steer * ROAD_HALF_WIDTH * clamp(0.68 * sensitivity, 0.48, 0.83)
-  const targetOffset = lerp(1.65, line, Math.abs(ride.steer))
+  const targetOffset = lerp(ride.offset, line, Math.abs(ride.steer))
   const targetHeading = clamp((targetOffset - ride.offset) * 1.9 / Math.max(3, speed), -0.58, 0.58)
   const steeringDemand = (targetHeading - ride.heading) * speed * 4.2 * (1 - oneWheel * 0.5)
   const curveDemand = curvature * speed * speed
@@ -176,7 +176,9 @@ export function stepRide(ride: RideDynamics, input: { accelerate: boolean, brake
   ride.metres += ride.speed * dt
   ride.heading = clamp(ride.heading + (lateralForce - curveDemand) / Math.max(speed, 0.8) * dt, -0.84, 0.84)
   const roadEdge = ROAD_HALF_WIDTH - 0.3
-  const nextOffset = ride.offset + ride.speed * Math.sin(ride.heading) * dt
+  // Stay on the chosen line on release. Smooth out the visual heading separately.
+  if (steerInput === 0) ride.heading = damp(ride.heading, 0, 14, dt)
+  const nextOffset = steerInput === 0 ? ride.offset : ride.offset + ride.speed * Math.sin(ride.heading) * dt
   ride.offset = clamp(nextOffset, -roadEdge, roadEdge)
   if (ride.offset !== nextOffset) ride.heading = 0
   ride.progress = wrapProgress(ride.progress + forward * dt / trackLength)
