@@ -20,6 +20,7 @@ export default function App() {
     const tapped = { accelerate: -1000, brake: -1000 }
     let rearLiftHeld = false
     let hopChord = false
+    const pedalKeys = { accelerate: false, brake: false }
     const onKey = (active: boolean) => (event: KeyboardEvent) => {
       const input = keyMap[event.key]
       if (!input || screen !== 'playing') return
@@ -27,18 +28,25 @@ export default function App() {
       event.preventDefault()
       const game = useGameStore.getState()
       if (input === 'accelerate' || input === 'brake') {
-        const other = input === 'accelerate' ? 'brake' : 'accelerate'
-        if (active && (hopChord || game.input[other])) {
-          if (!hopChord && !event.repeat) {
-            hopChord = true
-            tapped.accelerate = tapped.brake = -1000
-            game.setWheelLift('rear', false)
-            game.setInput('brake', false)
-            game.requestHop()
+        pedalKeys[input] = active
+        if (hopChord) {
+          if (!active) {
+            hopChord = false
+            game.setInput('accelerate', pedalKeys.accelerate)
+            game.setInput('brake', pedalKeys.brake)
           }
-          if (hopChord) return
+          return
         }
-        if (!active) hopChord = false
+        if (pedalKeys.accelerate && pedalKeys.brake) {
+          hopChord = true
+          tapped.accelerate = tapped.brake = -1000
+          game.setWheelLift('rear', false)
+          rearLiftHeld = false
+          game.setInput('accelerate', false)
+          game.setInput('brake', false)
+          game.requestHop()
+          return
+        }
       }
       if (active && !event.repeat && (input === 'accelerate' || input === 'brake')) {
         if (event.timeStamp - tapped[input] < 310) {
@@ -65,6 +73,7 @@ export default function App() {
       tapped.accelerate = tapped.brake = -1000
       rearLiftHeld = false
       hopChord = false
+      pedalKeys.accelerate = pedalKeys.brake = false
     }
     window.addEventListener('keydown', down, { passive: false })
     window.addEventListener('keyup', up, { passive: false })

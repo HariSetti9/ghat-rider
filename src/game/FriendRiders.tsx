@@ -39,6 +39,7 @@ function Friend({ id, color, bikeId }: { id: string; color: string; bikeId: Bike
 
 export function FriendRiders() {
   const riders = useFriends((state) => state.riders)
-  const visible = useGameStore((state) => state.screen === 'playing' && state.endless)
+  const roomCode = useFriends((state) => state.code)
+  const visible = useGameStore((state) => state.screen === 'playing' && Boolean(roomCode) && state.rideRoomCode === roomCode)
   return visible ? riders.map((rider) => <Friend key={rider.id} id={rider.id} color={rider.color} bikeId={rider.bikeId} />) : null
 }
