@@ -41,7 +41,6 @@ export function BicycleController() {
   const lookTarget = useMemo(() => new THREE.Vector3(), [])
   const headingVector = useMemo(() => new THREE.Vector3(), [])
   const vertical = useRef(0)
-  const resetPresentation = useRef(true)
 
   useEffect(() => {
     const { telemetry, endless, routeId, hazardSeed } = useGameStore.getState()
@@ -56,7 +55,6 @@ export function BicycleController() {
     peakSpeed.current = telemetry.peakSpeed
     const { tangent } = roadFrame(ride.current.progress)
     vertical.current = groundHeight(ride.current.progress, ride.current.offset)
-    resetPresentation.current = true
     smoothYaw.current = yawOf(tangent)
     smoothPitch.current = Math.asin(tangent.y)
     headRoll.current = suspension.current = 0
@@ -115,8 +113,8 @@ export function BicycleController() {
       fall.current += dt
       crashSlide.current = THREE.MathUtils.damp(crashSlide.current, 0, 3.8, dt)
       current.progress = Math.min(store.endless ? 0.99999 : finishProgress, current.progress + crashSlide.current * dt / trackLength)
-      const edge = ROAD_HALF_WIDTH - 0.3
-      current.offset = THREE.MathUtils.clamp(current.offset + crashSlide.current * Math.sin(current.heading) * dt, -edge, edge)
+      const roadEdge = ROAD_HALF_WIDTH - 0.3
+      current.offset = THREE.MathUtils.clamp(current.offset + crashSlide.current * Math.sin(current.heading) * dt, -roadEdge, roadEdge)
       current.speed = crashSlide.current
       current.lift = THREE.MathUtils.damp(current.lift, 0, 4.6, dt)
       current.airHeight = THREE.MathUtils.damp(current.airHeight, 0, 12, dt)
@@ -158,22 +156,19 @@ export function BicycleController() {
     const airPitch = airHeight * THREE.MathUtils.clamp(current.airVelocity * 0.022, -0.08, 0.08)
     const lift = screen === 'playing' ? current.lift + airPitch : 0
     const cockpit = screen === 'playing' && cameraMode !== 'third'
-    const bodyYaw = cockpit ? yawOf(tangent) : yaw
-    const followCockpit = cockpit && !resetPresentation.current && !fallTilt
-    vertical.current = followCockpit ? THREE.MathUtils.damp(vertical.current, surface, 13, dt) : surface
+    vertical.current = cockpit ? THREE.MathUtils.damp(vertical.current, surface, 18, dt) : surface
     ridePosition.y = vertical.current + contactOffset(lift) + airHeight
     group.current.position.copy(ridePosition)
     const bodyPitch = Math.asin(tangent.y) + lift + fallTilt * 0.2
-    const bodyRoll = fallTilt ? (current.offset < 0 ? -fallTilt : fallTilt) : cockpit ? 0 : lean
-    if (followCockpit) {
+    const bodyRoll = fallTilt ? (current.offset < 0 ? -fallTilt : fallTilt) : lean
+    if (cockpit && !fallTilt) {
       group.current.rotation.set(
-        THREE.MathUtils.damp(group.current.rotation.x, bodyPitch, 10, dt),
-        group.current.rotation.y + angleDelta(bodyYaw, group.current.rotation.y) * (1 - Math.exp(-18 * dt)),
-        THREE.MathUtils.damp(group.current.rotation.z, bodyRoll, 10, dt), 'YXZ')
+        THREE.MathUtils.damp(group.current.rotation.x, bodyPitch, 14, dt),
+        group.current.rotation.y + angleDelta(yaw, group.current.rotation.y) * (1 - Math.exp(-18 * dt)),
+        THREE.MathUtils.damp(group.current.rotation.z, bodyRoll * 0.46, 11, dt), 'YXZ')
     } else {
-      group.current.rotation.set(bodyPitch, bodyYaw, bodyRoll, 'YXZ')
+      group.current.rotation.set(bodyPitch, yaw, bodyRoll, 'YXZ')
     }
-    resetPresentation.current = false
 
     motion.current = {
       speed: screen === 'playing' ? current.speed : 0,
@@ -230,7 +225,7 @@ export function BicycleController() {
     camera.lookAt(lookTarget)
     if (camera instanceof THREE.PerspectiveCamera) {
       const speedFov = !cockpit && store.settings.motionEffects ? Math.min(fullSpeed ? 8 : 3.2, current.speed * 0.23) : 0
-      camera.fov = cockpit ? 59 : damp(camera.fov, 59 + speedFov, 3, dt)
+      camera.fov = damp(camera.fov, 59 + speedFov, 3, dt)
       camera.updateProjectionMatrix()
     }
   })
