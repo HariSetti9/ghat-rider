@@ -34,13 +34,13 @@ export function BicycleController() {
   const smoothPitch = useRef(0)
   const headRoll = useRef(0)
   const suspension = useRef(0)
-  const brakeShift = useRef(0)
   const motion = useRef<BikeMotion>({ speed: 0, lean: 0, steer: 0, pedal: false, brake: false, lift: 0, landing: 0, forkCompression: 0, rearCompression: 0 })
   const cameraPosition = useMemo(() => new THREE.Vector3(), [])
   const cockpitOffset = useMemo(() => new THREE.Vector3(), [])
   const cameraUp = useMemo(() => new THREE.Vector3(), [])
   const lookTarget = useMemo(() => new THREE.Vector3(), [])
   const headingVector = useMemo(() => new THREE.Vector3(), [])
+  const vertical = useRef(0)
 
   useEffect(() => {
     const { telemetry, endless, routeId, hazardSeed } = useGameStore.getState()
@@ -54,9 +54,10 @@ export function BicycleController() {
     lap.current = telemetry.lap
     peakSpeed.current = telemetry.peakSpeed
     const { tangent } = roadFrame(ride.current.progress)
+    vertical.current = groundHeight(ride.current.progress, ride.current.offset)
     smoothYaw.current = yawOf(tangent)
     smoothPitch.current = Math.asin(tangent.y)
-    headRoll.current = suspension.current = brakeShift.current = 0
+    headRoll.current = suspension.current = 0
     elapsed.current = 0
     reportTimer.current = 0
     fall.current = 0
@@ -148,15 +149,15 @@ export function BicycleController() {
     const yaw = yawOf(tangent) + (screen === 'playing' ? current.heading : 0)
     const ridePosition = point.addScaledVector(side, offset)
     const surface = groundHeight(progress, offset)
-    ridePosition.y = surface
     const fallTilt = Math.min(1.45, fall.current * 2.8)
     const lean = screen === 'playing' ? current.lean : 0
     const airHeight = screen === 'playing' ? current.airHeight : 0
     const airPitch = airHeight * THREE.MathUtils.clamp(current.airVelocity * 0.022, -0.08, 0.08)
     const lift = screen === 'playing' ? current.lift + airPitch : 0
-    ridePosition.y += contactOffset(lift) + airHeight
-    group.current.position.copy(ridePosition)
     const cockpit = screen === 'playing' && cameraMode !== 'third'
+    vertical.current = cockpit ? THREE.MathUtils.damp(vertical.current, surface, 18, dt) : surface
+    ridePosition.y = vertical.current + contactOffset(lift) + airHeight
+    group.current.position.copy(ridePosition)
     const bodyPitch = Math.asin(tangent.y) + lift + fallTilt * 0.2
     const bodyRoll = fallTilt ? (current.offset < 0 ? -fallTilt : fallTilt) : lean
     if (cockpit && !fallTilt) {
@@ -195,34 +196,35 @@ export function BicycleController() {
     const pitchChange = lookAhead.tangent.y - tangent.y
     const travel = feedback * (clamp(pitchChange * 0.32, -0.031, 0.031) - current.landing * 0.065)
     suspension.current = damp(suspension.current, travel, travel < suspension.current ? 16 : 7, dt)
-    brakeShift.current = damp(brakeShift.current, motion.current.brake ? feedback : 0, 8, dt)
     const rollTarget = store.settings.motionEffects ? lean * (cockpit ? -0.20 : -0.10) : 0
     headRoll.current = damp(headRoll.current, rollTarget, 7, dt)
     headingVector.set(-Math.sin(smoothYaw.current), 0, -Math.cos(smoothYaw.current))
-    const posture = brakeShift.current * 0.067
     if (cockpit) {
       cockpitOffset.set(0, (phone ? 1.53 : 1.48) - fallTilt * 0.59, phone ? 0.59 : 0.49)
-      cameraPosition.copy(ridePosition).add(cockpitOffset.applyAxisAngle(cameraUp.set(0, 1, 0), group.current.rotation.y))
-      cameraPosition.y += suspension.current * 0.22 - posture * 0.10
+      cameraPosition.copy(ridePosition).add(cockpitOffset.applyQuaternion(group.current.quaternion))
     } else {
       cameraPosition.copy(ridePosition).addScaledVector(headingVector, -4.65).addScaledVector(side, -lean * 0.55)
       cameraPosition.y += 2.65 + suspension.current
       lookTarget.copy(ridePosition).addScaledVector(headingVector, 4.4)
       lookTarget.y += 0.91 + smoothPitch.current * 3
     }
-    cameraPosition.y = Math.max(cameraPosition.y, terrainHeightAt(cameraPosition.x, cameraPosition.z) + 0.22)
+    if (!cockpit || fallTilt) {
+      cameraPosition.y = Math.max(cameraPosition.y, terrainHeightAt(cameraPosition.x, cameraPosition.z) + 0.22)
+    }
     const cameraBlend = cockpit || camera.position.distanceToSquared(cameraPosition) > 140 ? 1 : 1 - Math.exp(-dt * 7)
     camera.position.lerp(cameraPosition, cameraBlend)
     if (cockpit) {
-      const pitch = smoothPitch.current - (phone ? 0.088 : 0.066) - fallTilt * 0.095 + lift * 0.12 + suspension.current * 0.17
-      lookTarget.copy(camera.position).addScaledVector(headingVector, 15)
-      lookTarget.y += Math.tan(pitch) * 15
+      lookTarget.copy(camera.position).add(cockpitOffset.set(0, phone ? -1.32 : -0.99, -15)
+        .applyQuaternion(group.current.quaternion))
+      camera.up.copy(cameraUp.set(0, 1, 0).applyQuaternion(group.current.quaternion))
+    } else {
+      const roll = headRoll.current
+      camera.up.set(Math.cos(smoothYaw.current) * Math.sin(roll), Math.cos(roll), -Math.sin(smoothYaw.current) * Math.sin(roll))
     }
-    const roll = headRoll.current
-    camera.up.set(Math.cos(smoothYaw.current) * Math.sin(roll), Math.cos(roll), -Math.sin(smoothYaw.current) * Math.sin(roll))
     camera.lookAt(lookTarget)
     if (camera instanceof THREE.PerspectiveCamera) {
-      camera.fov = damp(camera.fov, 59 + (store.settings.motionEffects ? Math.min(fullSpeed ? 8 : 3.2, current.speed * 0.23) : 0), 3, dt)
+      const speedFov = !cockpit && store.settings.motionEffects ? Math.min(fullSpeed ? 8 : 3.2, current.speed * 0.23) : 0
+      camera.fov = damp(camera.fov, 59 + speedFov, 3, dt)
       camera.updateProjectionMatrix()
     }
   })

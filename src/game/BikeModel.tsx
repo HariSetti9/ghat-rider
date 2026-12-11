@@ -360,7 +360,6 @@ export function BikeModel({ color, tyre, bikeId = 'trail', motion, cockpit = fal
     [[0.109, -0.43, -0.145], [0.095, -0.09, -0.057], 0.032],
   ]), [])
   const lampTarget = useMemo(() => new THREE.Object3D(), [])
-  const hands = useRef<(THREE.Group | null)[]>([])
   const fingers = useRef<(THREE.Group | null)[]>([])
   useFrame((_, dt) => {
     const { speed, steer, brake, pedal, lift, landing, forkCompression, rearCompression } = motion.current
@@ -371,18 +370,15 @@ export function BikeModel({ color, tyre, bikeId = 'trail', motion, cockpit = fal
     if (rear.current) rear.current.rotation.x -= spin.current.rear * dt
     if (rearAssembly.current) rearAssembly.current.position.y = THREE.MathUtils.damp(rearAssembly.current.position.y, 0.615 - rearCompression * 0.11, 16, dt)
     if (fork.current) {
-      fork.current.rotation.y = THREE.MathUtils.damp(fork.current.rotation.y, steer * (cockpit ? 0.10 : 0.24), 12, dt)
-      const travel = cockpit ? 0.035 : 0.12
-      fork.current.position.y = THREE.MathUtils.damp(fork.current.position.y, 1.48 - forkCompression * travel + landing * travel * 0.29, 10, dt)
+      fork.current.rotation.y = cockpit ? 0 : THREE.MathUtils.damp(fork.current.rotation.y, steer * 0.24, 12, dt)
+      fork.current.position.y = cockpit ? 1.48
+        : THREE.MathUtils.damp(fork.current.position.y, 1.48 - forkCompression * 0.12 + landing * 0.035, 10, dt)
     }
     levers.current.forEach((lever, index) => {
       if (lever) lever.rotation.y = THREE.MathUtils.damp(lever.rotation.y, brake ? (index === 0 ? 0.38 : -0.38) : 0, 26, dt)
     })
-    hands.current.forEach((hand) => {
-      if (hand) hand.rotation.x = THREE.MathUtils.damp(hand.rotation.x, brake ? -0.10 : 0, 19, dt)
-    })
     fingers.current.forEach((finger, index) => {
-      if (finger) finger.rotation.x = THREE.MathUtils.damp(finger.rotation.x, brake ? (index % 4 === 0 ? -0.3 : 0.42) : 0, 24, dt)
+      if (finger) finger.rotation.x = THREE.MathUtils.damp(finger.rotation.x, brake && index % 4 < 2 ? 0.26 : 0, 13, dt)
     })
     cadence.current = THREE.MathUtils.damp(cadence.current, pedal && !brake ? Math.min(12.1, 5.8 + speed * 0.43) : 0, pedal ? 11 : 19, dt)
     angle.current = (angle.current - cadence.current * dt) % (Math.PI * 2)
@@ -446,7 +442,7 @@ export function BikeModel({ color, tyre, bikeId = 'trail', motion, cockpit = fal
         <mesh geometry={sleeves}><meshStandardMaterial color="#171b1b" roughness={0.86} /></mesh>
         <mesh geometry={forearms}><meshStandardMaterial color="#bc8463" roughness={0.88} /></mesh>
       </>}
-      {[-1, 1].map((side, index) => <group key={side} ref={(hand) => { hands.current[index] = hand }} position={[side * 0.444, 0.233, 0.027]}>
+      {[-1, 1].map((side, index) => <group key={side} position={[side * 0.444, 0.233, 0.027]}>
         <group rotation={[0, -side * 0.24, side * 0.16]}>
           <mesh rotation={[0, 0, Math.PI / 2]}><cylinderGeometry args={[0.043, 0.043, 0.170, 18]} /><meshStandardMaterial color="#1b2021" roughness={0.83} /></mesh>
           <mesh geometry={gripKnurling}><meshStandardMaterial color="#2d3839" roughness={0.75} /></mesh>
