@@ -3,7 +3,7 @@ import { useMemo, useRef } from 'react'
 import type { Group } from 'three'
 import { useGameStore } from '../store/useGameStore'
 import { groundHeight } from './dynamics'
-import { deerOffset, makeHazards, hazardElapsed, logHeight, treeAngle, type RoadHazard } from './hazards'
+import { deerOffset, makeHazards, hazardElapsed, logHeight, logInnerEdge, treeAngle, type RoadHazard } from './hazards'
 import { ROAD_HALF_WIDTH, roadFrame, yawOf } from './track'
 
 function Deer({ hazard }: { hazard: RoadHazard }) {
@@ -50,21 +50,38 @@ function Obstacle({ hazard }: { hazard: RoadHazard }) {
   const leftHeight = groundHeight(hazard.progress, width)
   const rightHeight = groundHeight(hazard.progress, -width)
   const logY = (leftHeight + rightHeight) / 2 - point.y + logHeight / 2
+  const length = width - logInnerEdge
+  const logX = -hazard.direction * (width + logInnerEdge) / 2
+  const bank = Math.atan2(rightHeight - leftHeight, width * 2)
+  const laneLogY = groundHeight(hazard.progress, -logX) - point.y + logHeight * 0.46
   useFrame(() => {
     if (tree.current) tree.current.rotation.z = -hazard.direction * treeAngle(hazardElapsed.get(hazard.progress) ?? 0)
   })
   return <group position={point} rotation-y={yawOf(tangent)}>
     {hazard.kind === 'deer' && <Deer hazard={hazard} />}
-    {hazard.kind === 'log' && <group position-y={logY} rotation-z={Math.atan2(rightHeight - leftHeight, width * 2)}>
+    {hazard.kind === 'log' && <group position={[logX, laneLogY, 0]} rotation-z={bank}>
       <mesh rotation-z={Math.PI / 2} castShadow receiveShadow>
-        <cylinderGeometry args={[0.14, 0.17, width * 2 + 0.25, 10]} /><meshStandardMaterial color="#80583a" roughness={0.97} />
+        <cylinderGeometry args={[0.145, 0.202, length, 12]} /><meshStandardMaterial color="#543724" roughness={0.98} flatShading />
       </mesh>
-      {[-1, 1].map((side) => <mesh key={side} position-x={side * (width + 0.13)} rotation-z={Math.PI / 2}>
-        <cylinderGeometry args={[0.126, 0.126, 0.028, 12]} /><meshStandardMaterial color="#c29a68" />
+      {Array.from({ length: 9 }, (_, index) => {
+        const angle = index * Math.PI * 2 / 9
+        return <mesh key={index} position={[(index % 3 - 1) * length * 0.11, Math.cos(angle) * 0.169, Math.sin(angle) * 0.169]} rotation-z={Math.PI / 2}>
+          <cylinderGeometry args={[0.011, 0.025, length * (0.55 + (index % 3) * 0.08), 5]} />
+          <meshStandardMaterial color={index % 2 ? '#72503a' : '#382619'} roughness={1} />
+        </mesh>
+      })}
+      {[-1, 1].map((side) => {
+        const radius = side < 0 ? 0.136 : 0.187
+        return <group key={side} position-x={side * (length / 2 + 0.005)} rotation-y={side * Math.PI / 2}>
+          <mesh><circleGeometry args={[radius, 14]} /><meshStandardMaterial color="#a98056" /></mesh>
+          {[0.34, 0.58, 0.8].map((ring) => <mesh key={ring} position-z={0.002}>
+            <ringGeometry args={[radius * ring, radius * ring + 0.005, 14]} /><meshStandardMaterial color="#6a442d" />
+          </mesh>)}
+        </group>
+      })}
+      {[-0.28, 0.19].map((x, i) => <mesh key={x} position={[length * x, 0.14, i ? -0.1 : 0.12]} rotation={[i ? -1.1 : 0.85, 0, i ? 0.5 : -0.64]}>
+        <cylinderGeometry args={[0.028, 0.068, 0.31, 7]} /><meshStandardMaterial color="#66452e" roughness={1} />
       </mesh>)}
-      <mesh position={[width * 0.77, 0.12, 0.2]} rotation-x={0.8}>
-        <cylinderGeometry args={[0.048, 0.074, 0.43, 6]} /><meshStandardMaterial color="#644733" />
-      </mesh>
     </group>}
     {hazard.kind === 'tree' && <group ref={tree} position={[-hazard.direction * (width + 0.75), logY - 0.11, 0]}>
       <mesh position-y={reach * 0.5} castShadow receiveShadow>

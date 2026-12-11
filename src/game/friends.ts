@@ -1,4 +1,4 @@
-import type { DataConnection, Peer } from 'peerjs'
+import { Peer, type DataConnection } from 'peerjs'
 import { create } from 'zustand'
 import type { BikeId } from '../types'
 import { useGameStore } from '../store/useGameStore'
@@ -198,6 +198,10 @@ export async function openRoom(displayName: string, code?: string, attempt = 0) 
     return
   }
   leaveRoom()
+  if (typeof window.RTCPeerConnection !== 'function' || typeof window.WebSocket !== 'function') {
+    leaveRoom('This window cannot open multiplayer connections. Open GHAT RIDER directly in Chrome, Edge, or Safari and try again.')
+    return
+  }
   const generation = stage
   const room = code ?? Array.from(crypto.getRandomValues(new Uint8Array(4)), (byte) => alphabet[byte % alphabet.length]).join('')
   name = sanitizeName(displayName)
@@ -206,10 +210,9 @@ export async function openRoom(displayName: string, code?: string, attempt = 0) 
     if (generation === stage) leaveRoom(code ? 'Could not join. Check that the host still has the room open.' : 'The room service timed out. Try again in a moment.')
   }, 18_000)
   try {
-    const { Peer: PeerClient } = await import('peerjs')
-    if (generation !== stage) return
-    const clientId = code ? `${prefix}guest-${crypto.randomUUID()}` : prefix + room
-    const client = new PeerClient(clientId, { secure: true })
+    const guestId = Array.from(crypto.getRandomValues(new Uint8Array(12)), (byte) => byte.toString(16).padStart(2, '0')).join('')
+    const clientId = code ? `${prefix}guest-${guestId}` : prefix + room
+    const client = new Peer(clientId, { secure: true })
     peer = client
     client.on('error', (error) => {
       if (generation !== stage) return
@@ -218,6 +221,7 @@ export async function openRoom(displayName: string, code?: string, attempt = 0) 
         return
       }
       leaveRoom(error.type === 'peer-unavailable' ? 'Room not found. Check the code and ask the host to keep the game open.' :
+        error.type === 'browser-incompatible' ? 'WebRTC is unavailable in this window. Open the game directly in your browser.' :
         error.type === 'unavailable-id' ? 'That code is already in use. Create another room.' : 'The connection service is unavailable. Try again or switch networks.')
     })
     client.on('disconnected', () => {
@@ -227,14 +231,20 @@ export async function openRoom(displayName: string, code?: string, attempt = 0) 
     client.on('open', () => {
       if (generation !== stage) return
       if (code) {
-        connectGuest(client, room, generation)
+        try {
+          connectGuest(client, room, generation)
+        } catch (error) {
+          console.error('Could not open the room data channel.', error)
+          leaveRoom('Could not open a connection to the host. Try again from the game in a regular browser tab.')
+        }
       } else {
         clearTimeout(timeout)
         useFriends.setState({ phase: 'hosting' })
         updateTimer = window.setInterval(hostTick, 100)
       }
     })
-  } catch {
-    if (generation === stage) leaveRoom('This browser could not start multiplayer. Try a browser with WebRTC support.')
+  } catch (error) {
+    console.error('Could not initialize the room connection.', error)
+    if (generation === stage) leaveRoom('Multiplayer setup failed before connecting. Reload the game and try again.')
   }
 }

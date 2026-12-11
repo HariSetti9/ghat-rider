@@ -172,10 +172,11 @@ export function stepRide(ride: RideDynamics, input: { accelerate: boolean, brake
   const edgeAssist = MathUtils.smoothstep(Math.abs(ride.offset), ROAD_HALF_WIDTH - 1.25, edge)
   ride.tyreSlip = damp(ride.tyreSlip, Math.abs(lateralDemand - lateralForce) * (1 - edgeAssist), 9, dt)
   ride.speed = clamp(speed + (gravity + pedal - rolling - drag - brake) * dt, 0, cornerSpeed)
-  const steeringRate = steerInput === 0 || steerInput * ride.lateralSpeed < 0
-    ? 15
-    : clamp(availableSteering / 0.55, 2.5, 10)
-  ride.lateralSpeed = damp(ride.lateralSpeed, targetLateralSpeed, steeringRate * (airborne ? 0.4 : 1), dt)
+  const steeringRate = clamp(availableSteering / 0.55, 2.5, 10)
+  // A release stops the line change. A reversal starts from zero lateral speed.
+  const sameDirection = steerInput * ride.lateralSpeed > 0
+  ride.lateralSpeed = steerInput === 0 ? 0
+    : damp(sameDirection ? ride.lateralSpeed : 0, targetLateralSpeed, steeringRate * (airborne ? 0.4 : 1), dt)
   ride.lateralSpeed = clamp(ride.lateralSpeed, -ride.speed * 0.4, ride.speed * 0.4)
   const nextOffset = ride.offset + ride.lateralSpeed * dt
   ride.offset = clamp(nextOffset, -edge, edge)
