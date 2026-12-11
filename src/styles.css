@@ -213,15 +213,8 @@ kbd { min-width: 46px; height: 46px; display: grid; place-items: center; border:
   border-radius: 16px;
   box-shadow: inset 0 0 0 1px #090b0b, 0 3px 0 #090e0c, 0 8px 18px #0008;
 }
-.phone-mounted {
-  left: clamp(116px, var(--mount-x, 60vw), calc(100% - 116px));
-  top: clamp(40px, calc(var(--mount-y, 74vh) - 137px), calc(100% - 282px));
-  transform: translateX(-50%) perspective(900px) rotateX(-8deg);
-  border-color: #576365;
-}
-.phone-mounted:not(.phone-empty)::after { content: ''; position: absolute; width: 3px; height: 31px; right: -4px; top: 62px; border-radius: 0 2px 2px 0; background: #576365; }
 .phone-configuring { top: 50%; right: 14px; transform: translateY(-50%); }
-.phone-docked { top: 76px; right: 12px; }
+.phone-docked { top: 76px; right: 12px; width: 220px; }
 .phone-embed { height: 200px; width: 100%; background: #0a0d0e; }
 .phone-embed iframe { display: block; width: 100%; height: 100%; border: 0; }
 .phone-title, .phone-transport { display: flex; gap: 4px; align-items: center; }
@@ -241,9 +234,6 @@ kbd { min-width: 46px; height: 46px; display: grid; place-items: center; border:
 .phone-transport button { flex: 1; }
 .phone-transport button:disabled { opacity: .45; cursor: default; }
 .phone-status { display: block; padding: 2px 8px 6px; color: #ebc781; }
-.phone-empty { display: grid; justify-content: center; width: clamp(110px, 13vw, 169px); top: var(--mount-y, 74vh); gap: 4px; padding: 10px 5px; text-align: center; pointer-events: none; transform: translate(-50%, -50%); }
-.phone-empty span { letter-spacing: .1em; font: 700 .82rem 'Barlow Condensed', sans-serif; }
-.phone-empty small { font-size: .65rem; color: #a7beb1; }
 .route-widget { border: 1px solid #9aa98a47; color: #f5f3e4; text-align: left; cursor: pointer; gap: 7px; }
 .route-widget:hover { border-color: #dbc884; }
 .route-widget .trail-map { width: 72px; height: 106px; background: #192b25; border-radius: 4px; }
@@ -329,7 +319,6 @@ kbd { min-width: 46px; height: 46px; display: grid; place-items: center; border:
   body[data-riding='true']:has(.phone-docked) .touch-controls { right: 236px; }
   body[data-riding='true']:has(.phone-docked) .progress-cluster { inset: 68px auto auto 18px; }
   body[data-riding='true']:has(.phone-docked) .route-widget .trail-map { width: 38px; height: 56px; }
-  .phone-mounted:not(.phone-empty) { left: clamp(118px, var(--mount-x, 56vw), calc(100% - 118px)); }
 }
 
 @media (max-width: 670px) {

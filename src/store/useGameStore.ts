@@ -11,6 +11,8 @@ interface GameState {
   endless: boolean
   rideMode: RideMode
   hopRequest: number
+  hazardSeed: number
+  rideRoomCode?: string
   cameraMode: CameraMode
   selectedBike: BikeId
   routeId: RouteId
@@ -27,7 +29,7 @@ interface GameState {
   trick: { wheel: WheelLift; id: number; held: boolean } | null
   settings: Settings
   setScreen: (screen: Screen) => void
-  startRide: (mode?: RideMode) => void
+  startRide: (mode?: RideMode, roomCode?: string) => void
   requestHop: () => void
   pause: () => void
   resume: () => void
@@ -80,6 +82,7 @@ export const useGameStore = create<GameState>()(
       endless: false,
       rideMode: 'free',
       hopRequest: 0,
+      hazardSeed: 0,
       cameraMode: 'first',
       selectedBike: 'trail',
       routeId: 'araku',
@@ -96,14 +99,23 @@ export const useGameStore = create<GameState>()(
       trick: null,
       settings: defaultSettings,
       setScreen: (screen) => set({ screen, ...(screen === 'menu' ? { status: 'idle' as const } : {}) }),
-      startRide: (mode = 'free') => set({
-        screen: 'playing', status: 'riding', telemetry: { ...defaultTelemetry, remaining: ROUTE_KM },
-        endless: mode === 'endless',
-        rideMode: mode,
-        input: { accelerate: false, brake: false, left: false, right: false },
-        crashCount: 0, crashReason: '', runStartedAt: performance.now(), finishTime: 0, trick: null,
-        recoveryNonce: get().recoveryNonce + 1,
-      }),
+      startRide: (mode = 'free', roomCode) => {
+        if (roomCode) setActiveRoute('araku')
+        const hazardSeed = roomCode
+          ? Array.from(roomCode).reduce((seed, letter) => seed * 31 + letter.charCodeAt(0), 0)
+          : Math.floor(Math.random() * 0xffffffff)
+        set({
+          screen: 'playing', status: 'riding', telemetry: { ...defaultTelemetry, remaining: ROUTE_KM },
+          endless: mode === 'endless',
+          rideMode: mode,
+          hazardSeed,
+          rideRoomCode: roomCode,
+          ...(roomCode ? { routeId: 'araku' as const } : {}),
+          input: { accelerate: false, brake: false, left: false, right: false },
+          crashCount: 0, crashReason: '', runStartedAt: performance.now(), finishTime: 0, trick: null,
+          recoveryNonce: get().recoveryNonce + 1,
+        })
+      },
       requestHop: () => get().status === 'riding' && set((state) => ({ hopRequest: state.hopRequest + 1 })),
       pause: () => get().status === 'riding' && set({ status: 'paused', trick: null, input: { accelerate: false, brake: false, left: false, right: false } }),
       resume: () => get().status === 'paused' && set({ status: 'riding' }),

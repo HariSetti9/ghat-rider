@@ -1,9 +1,9 @@
 import { useFrame } from '@react-three/fiber'
-import { useRef } from 'react'
+import { useMemo, useRef } from 'react'
 import type { Group } from 'three'
 import { useGameStore } from '../store/useGameStore'
 import { groundHeight } from './dynamics'
-import { deerOffset, HAZARD_LAYOUT, hazardElapsed, logHeight, treeAngle, type RoadHazard } from './hazards'
+import { deerOffset, makeHazards, hazardElapsed, logHeight, treeAngle, type RoadHazard } from './hazards'
 import { ROAD_HALF_WIDTH, roadFrame, yawOf } from './track'
 
 function Deer({ hazard }: { hazard: RoadHazard }) {
@@ -11,7 +11,7 @@ function Deer({ hazard }: { hazard: RoadHazard }) {
   const legs = useRef<Array<Group | null>>([])
   useFrame(() => {
     if (!model.current) return
-    const time = hazardElapsed.get(hazard)
+    const time = hazardElapsed.get(hazard.progress)
     model.current.visible = time !== undefined && time < 2.7
     if (time === undefined || !model.current.visible) return
     const offset = deerOffset(hazard, time)
@@ -51,7 +51,7 @@ function Obstacle({ hazard }: { hazard: RoadHazard }) {
   const rightHeight = groundHeight(hazard.progress, -width)
   const logY = (leftHeight + rightHeight) / 2 - point.y + logHeight / 2
   useFrame(() => {
-    if (tree.current) tree.current.rotation.z = -hazard.direction * treeAngle(hazardElapsed.get(hazard) ?? 0)
+    if (tree.current) tree.current.rotation.z = -hazard.direction * treeAngle(hazardElapsed.get(hazard.progress) ?? 0)
   })
   return <group position={point} rotation-y={yawOf(tangent)}>
     {hazard.kind === 'deer' && <Deer hazard={hazard} />}
@@ -79,6 +79,9 @@ function Obstacle({ hazard }: { hazard: RoadHazard }) {
 
 export function RoadHazards() {
   const route = useGameStore((state) => state.routeId)
+  const seed = useGameStore((state) => state.hazardSeed)
+  const endless = useGameStore((state) => state.endless)
   const playing = useGameStore((state) => state.screen === 'playing')
-  return playing ? HAZARD_LAYOUT[route].map((hazard) => <Obstacle key={`${route}:${hazard.progress}`} hazard={hazard} />) : null
+  const hazards = useMemo(() => makeHazards(route, seed, endless), [route, seed, endless])
+  return playing ? hazards.map((hazard) => <Obstacle key={`${route}:${hazard.progress}`} hazard={hazard} />) : null
 }

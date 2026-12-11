@@ -371,8 +371,9 @@ export function BikeModel({ color, tyre, bikeId = 'trail', motion, cockpit = fal
     if (rear.current) rear.current.rotation.x -= spin.current.rear * dt
     if (rearAssembly.current) rearAssembly.current.position.y = THREE.MathUtils.damp(rearAssembly.current.position.y, 0.615 - rearCompression * 0.11, 16, dt)
     if (fork.current) {
-      fork.current.rotation.y = THREE.MathUtils.damp(fork.current.rotation.y, steer * 0.24, 12, dt)
-      fork.current.position.y = THREE.MathUtils.damp(fork.current.position.y, 1.48 - forkCompression * 0.12 + landing * 0.035, 18, dt)
+      fork.current.rotation.y = THREE.MathUtils.damp(fork.current.rotation.y, steer * (cockpit ? 0.10 : 0.24), 12, dt)
+      const travel = cockpit ? 0.035 : 0.12
+      fork.current.position.y = THREE.MathUtils.damp(fork.current.position.y, 1.48 - forkCompression * travel + landing * travel * 0.29, 10, dt)
     }
     levers.current.forEach((lever, index) => {
       if (lever) lever.rotation.y = THREE.MathUtils.damp(lever.rotation.y, brake ? (index === 0 ? 0.38 : -0.38) : 0, 26, dt)
@@ -496,4 +497,3 @@ export function BikeModel({ color, tyre, bikeId = 'trail', motion, cockpit = fal
     {!cockpit && !garage && <Rider crank={angle} motion={motion} color={jersey} />}
   </group>
 }
-

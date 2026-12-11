@@ -42,7 +42,9 @@ export const contactOffset = (lift: number) => 0.622 * Math.abs(Math.sin(lift))
 export function tryHop(ride: RideDynamics) {
   if (ride.airHeight > 0 || ride.airVelocity > 0 || ride.speed < 1.2 || Math.abs(ride.offset) >= ROAD_HALF_WIDTH) return
   ride.manoeuvre = null
-  ride.airVelocity = 4.5
+  ride.lift = 0
+  ride.liftVelocity = 0
+  ride.airVelocity = 5.1
 }
 
 export function groundHeight(progress: number, offset: number) {
@@ -122,7 +124,7 @@ export function stepRide(ride: RideDynamics, input: { accelerate: boolean, brake
   const gravity = 9.81 * grade
   // Give each turn a speed budget, including enough distance to slow for the next bend.
   const localBendSpeed = Math.sqrt(friction * 1.2 / Math.max(0.001, Math.abs(curvature)))
-  let cornerSpeed = Math.min(localBendSpeed, bike.maxSpeed * (fullSpeed ? 1.48 : 1.16))
+  let cornerSpeed = Math.min(localBendSpeed, bike.maxSpeed * (fullSpeed ? 1.64 : 1.26))
   let previousYaw = direction
   const lookDistance = clamp(ride.speed * ride.speed / 9, 24, 112)
   for (let distance = 8; distance <= lookDistance; distance += 8) {
@@ -133,12 +135,12 @@ export function stepRide(ride: RideDynamics, input: { accelerate: boolean, brake
     previousYaw = nextYaw
   }
   const speed = Math.min(ride.speed, cornerSpeed + 0.8)
-  const power = bike.pedalForce * 155
+  const power = bike.pedalForce * 180
   const pedal = input.accelerate && !input.brake && !airborne
-    ? Math.min(fullSpeed ? 4.8 : 3.1, power / (mass * Math.max(2.8, speed)) + (fullSpeed ? 3.0 : 0.9))
+    ? Math.min(fullSpeed ? 5.3 : 3.55, power / (mass * Math.max(2.8, speed)) + (fullSpeed ? 3.45 : 1.20))
     : 0
   const rolling = lerp(0.14, 0.63, offRoad) + speed * lerp(0.01, 0.033, offRoad)
-  const drag = (fullSpeed ? 0.175 : 0.205) * speed * speed / mass
+  const drag = (fullSpeed ? 0.155 : 0.185) * speed * speed / mass
   // Hold a line inside the bend. A held key targets a lane rather than adding yaw forever.
   const line = ride.steer * ROAD_HALF_WIDTH * clamp(0.68 * sensitivity, 0.48, 0.83)
   const targetOffset = lerp(1.65, line, Math.abs(ride.steer))

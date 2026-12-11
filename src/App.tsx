@@ -18,18 +18,33 @@ export default function App() {
   useEffect(() => {
     const keyMap: Record<string, 'accelerate' | 'brake' | 'left' | 'right'> = { ArrowUp: 'accelerate', ArrowDown: 'brake', ArrowLeft: 'left', ArrowRight: 'right' }
     const tapped = { accelerate: -1000, brake: -1000 }
-    let liftKey: 'accelerate' | 'brake' | null = null
+    let rearLiftHeld = false
+    let hopChord = false
     const onKey = (active: boolean) => (event: KeyboardEvent) => {
       const input = keyMap[event.key]
       if (!input || screen !== 'playing') return
       if (active && (useGameStore.getState().status !== 'riding' || (event.target instanceof Element && event.target.closest('.feature-panel')))) return
       event.preventDefault()
       const game = useGameStore.getState()
+      if (input === 'accelerate' || input === 'brake') {
+        const other = input === 'accelerate' ? 'brake' : 'accelerate'
+        if (active && (hopChord || game.input[other])) {
+          if (!hopChord && !event.repeat) {
+            hopChord = true
+            tapped.accelerate = tapped.brake = -1000
+            game.setWheelLift('rear', false)
+            game.setInput('brake', false)
+            game.requestHop()
+          }
+          if (hopChord) return
+        }
+        if (!active) hopChord = false
+      }
       if (active && !event.repeat && (input === 'accelerate' || input === 'brake')) {
         if (event.timeStamp - tapped[input] < 310) {
           if (input === 'accelerate') game.requestHop()
           else {
-            liftKey = input
+            rearLiftHeld = true
             game.setWheelLift('rear', true)
           }
           tapped[input] = -1000
@@ -37,9 +52,9 @@ export default function App() {
           tapped[input] = event.timeStamp
         }
       }
-      if (!active && input === liftKey) {
+      if (!active && input === 'brake' && rearLiftHeld) {
         game.setWheelLift('rear', false)
-        liftKey = null
+        rearLiftHeld = false
       }
       game.setInput(input, active)
     }
@@ -48,7 +63,8 @@ export default function App() {
     const clear = () => {
       useGameStore.getState().clearInputs()
       tapped.accelerate = tapped.brake = -1000
-      liftKey = null
+      rearLiftHeld = false
+      hopChord = false
     }
     window.addEventListener('keydown', down, { passive: false })
     window.addEventListener('keyup', up, { passive: false })

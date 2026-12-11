@@ -1,5 +1,5 @@
 import { MathUtils } from 'three'
-import { ROAD_HALF_WIDTH, trackLength } from './track'
+import { finishProgress, ROAD_HALF_WIDTH, trackLength } from './track'
 import type { RouteId } from '../types'
 
 export type HazardKind = 'log' | 'deer' | 'tree'
@@ -9,7 +9,7 @@ export interface RoadHazard {
   direction: number
 }
 
-export const HAZARD_LAYOUT: Record<RouteId, RoadHazard[]> = {
+const HAZARD_LAYOUT: Record<RouteId, RoadHazard[]> = {
   araku: [
     { kind: 'log', progress: 0.033, direction: 1 },
     { kind: 'deer', progress: 0.066, direction: -1 },
@@ -28,8 +28,27 @@ export const HAZARD_LAYOUT: Record<RouteId, RoadHazard[]> = {
   ],
 }
 
+export function makeHazards(route: RouteId, seed: number, endless: boolean): RoadHazard[] {
+  const random = MathUtils.seededRandom
+  random(seed)
+  const end = endless ? 0.97 : finishProgress
+  const layout = HAZARD_LAYOUT[route].filter((hazard) => hazard.progress < end - 0.024)
+  const last = layout.at(-1)?.progress ?? 0.03
+  for (let progress = last + 0.045; progress < end - 0.024; progress += 0.045 + random() * 0.034) {
+    const kinds: HazardKind[] = ['log', 'deer', 'tree']
+    layout.push({ kind: kinds[Math.floor(random() * kinds.length)], progress, direction: 1 })
+  }
+  const kinds: HazardKind[] = ['log', 'deer', 'tree']
+  return layout.map((hazard, index) => ({
+    ...hazard,
+    kind: index === 0 || random() < 0.45 ? hazard.kind : kinds[Math.floor(random() * kinds.length)],
+    progress: hazard.progress + (random() - 0.5) * 0.012,
+    direction: random() < 0.5 ? -1 : 1,
+  }))
+}
+
 // The controller advances events on the physics clock. The scene reads the same phase.
-export const hazardElapsed = new Map<RoadHazard, number>()
+export const hazardElapsed = new Map<number, number>()
 export const hazardDistance = (hazard: RoadHazard, progress: number) => {
   const delta = hazard.progress - progress
   return (delta - Math.round(delta)) * trackLength
@@ -46,13 +65,13 @@ export function advanceHazards(hazards: RoadHazard[], progress: number, offset: 
   for (const hazard of hazards) {
     const distance = hazardDistance(hazard, progress)
     if (distance > 100 || distance < -30) {
-      hazardElapsed.delete(hazard)
+      hazardElapsed.delete(hazard.progress)
       continue
     }
-    let elapsed = hazardElapsed.get(hazard)
+    let elapsed = hazardElapsed.get(hazard.progress)
     if (elapsed !== undefined || distance >= 0 && distance <= Math.max(16, speed * 2.15)) {
       elapsed = (elapsed ?? 0) + dt
-      hazardElapsed.set(hazard, elapsed)
+      hazardElapsed.set(hazard.progress, elapsed)
     }
     const animalOffset = hazard.kind === 'deer' && elapsed !== undefined && elapsed < 2.7
       ? deerOffset(hazard, elapsed)
@@ -63,7 +82,7 @@ export function advanceHazards(hazards: RoadHazard[], progress: number, offset: 
     if (distance >= -1 && distance < warningDistance) {
       if (hazard.kind === 'log' && distance < Math.max(34, speed * 2.2)) {
         warning = distance < Math.max(0.9, speed * 0.46)
-          ? 'HOP NOW · DOUBLE TAP ↑'
+          ? 'HOP NOW · ↑ + ↓ OR DOUBLE TAP ↑'
           : `LOG AHEAD · ${Math.ceil(distance)} M`
         warningDistance = distance
       } else if (animalOffset !== undefined) {

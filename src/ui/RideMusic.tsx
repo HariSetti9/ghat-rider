@@ -1,5 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
-import { phoneMount } from '../game/riderPose'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useGameStore } from '../store/useGameStore'
 import { readMusicLink, type Embed } from './musicLink'
 import { YouTubeScreen, type VideoPosition } from './YouTubeScreen'
@@ -21,12 +20,8 @@ export function RideMusic({ open, blocked, onClose }: { open: boolean; blocked: 
   const camera = useGameStore((state) => state.cameraMode)
   const track = queue[index]
   const stream = track?.embed
-  const mounted = screen === 'playing' && camera !== 'third' && !blocked && !open
   const showEmbed = pageVisible && Boolean(stream) && !blocked && (open || screen === 'playing')
-  const playerMode = open ? 'configuring' : mounted ? 'mounted' : 'docked'
-  const setPhoneMount = useCallback((element: HTMLElement | null) => {
-    if (mounted) phoneMount.element = element
-  }, [mounted])
+  const playerMode = open ? 'configuring' : 'docked'
 
   useEffect(() => {
     if (!open) return
@@ -131,7 +126,7 @@ export function RideMusic({ open, blocked, onClose }: { open: boolean; blocked: 
           </label>
           <button type="submit">Add link</button>
         </form>
-        <p>Adding a YouTube link attempts to start playback. Its video stays on the visible handlebar phone while you ride; choose Phone for a closer view. Device audio files play as audio across camera views. YouTube controls its ads and requires its player to stay visible.</p>
+        <p>YouTube plays in the corner during a ride. Choose a device file or direct audio link to ride without a video player.</p>
         {queue.length > 0 && <div className="music-transport">
           <label className="feature-label">Play queue
             <select value={index} onChange={(event) => select(Number(event.target.value))}>
@@ -155,12 +150,11 @@ export function RideMusic({ open, blocked, onClose }: { open: boolean; blocked: 
     </div>
     {showEmbed && track && stream && (
       <aside className={`handlebar-player phone-${playerMode}`}
-        aria-label={`${stream.service} ride player`} ref={setPhoneMount}>
+        aria-label={`${stream.service} ride player`}>
         <div className="phone-title">
           <span>{stream.service}</span>
-          {mounted && camera === 'phone' && <button onClick={() => useGameStore.getState().setCamera('first')}>Ride view</button>}
-          {mounted && camera !== 'phone' && <button onClick={() => useGameStore.getState().setCamera('phone')}>Phone view</button>}
-          {!open && !mounted && screen === 'playing' && <button onClick={() => useGameStore.getState().setCamera('phone')}>Phone view</button>}
+          {!open && camera === 'phone' && <button onClick={() => useGameStore.getState().setCamera('first')}>Ride view</button>}
+          {!open && camera !== 'phone' && <button onClick={() => useGameStore.getState().setCamera('phone')}>Phone view</button>}
         </div>
         {stream.service === 'YouTube' ? <YouTubeScreen key={index}
           source={stream.source} playlist={stream.kind === 'playlist'} position={videoPositions.current.get(track)}
@@ -171,10 +165,5 @@ export function RideMusic({ open, blocked, onClose }: { open: boolean; blocked: 
           </div>}
       </aside>
     )}
-    {mounted && !showEmbed && <div className="handlebar-player phone-mounted phone-empty" ref={setPhoneMount}>
-      <span>HANDLEBAR PHONE</span>
-      <small>{track ? track.title : 'Press Music to load a video or playlist'}</small>
-    </div>}
   </div>
 }
-

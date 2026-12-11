@@ -152,7 +152,7 @@ function SettingsScreen({ openPanel }: { openPanel: (panel: Panel) => void }) {
         <div className="section-heading"><span>RIDE CONFIGURATION</span><h2>SYSTEM<br />SETTINGS</h2></div>
         <div className="settings-columns">
           <div className="settings-group"><h3>GRAPHICS & WEATHER</h3><label className="select-row"><span>QUALITY</span><select value={settings.quality} onChange={(e) => setSettings({ quality: e.target.value as Quality })}>{['low', 'medium', 'high', 'ultra'].map((v) => <option key={v}>{v}</option>)}</select></label><div className="select-row"><span>WEATHER</span><button className="back-button" onClick={() => openPanel('weather')}>Choose preset</button></div><label className="toggle-row"><span>MOTION EFFECTS</span><input type="checkbox" checked={settings.motionEffects} onChange={(e) => setSettings({ motionEffects: e.target.checked })} /></label><RangeSetting label="ROAD FEEDBACK" value={settings.cameraShake} onChange={(cameraShake) => setSettings({ cameraShake })} /></div>
-          <div className="settings-group"><h3>CONTROLS</h3><RangeSetting label="STEERING" value={settings.steeringSensitivity} min={0.65} max={1.35} step={0.05} onChange={(steeringSensitivity) => setSettings({ steeringSensitivity })} /><p className="settings-note">Double tap Up to hop over logs. Double tap and hold Down to lift the rear wheel. Press M for music, S for settings, F for fullscreen, C for camera, or P to pause and resume.</p><button className="danger-button" onClick={reset}>RESET SAVED PROGRESS</button></div>
+          <div className="settings-group"><h3>CONTROLS</h3><RangeSetting label="STEERING" value={settings.steeringSensitivity} min={0.65} max={1.35} step={0.05} onChange={(steeringSensitivity) => setSettings({ steeringSensitivity })} /><p className="settings-note">Press Up and Down together or double tap Up to hop over logs. Double tap and hold Down to lift the rear wheel. Press M for music, S for settings, F for fullscreen, C for camera, or P to pause and resume.</p><button className="danger-button" onClick={reset}>RESET SAVED PROGRESS</button></div>
         </div>
       </section>
     </main>
@@ -161,7 +161,7 @@ function SettingsScreen({ openPanel }: { openPanel: (panel: Panel) => void }) {
 
 function HowToScreen() {
   return (
-    <main className="howto-screen screen-layer"><header className="topbar"><Brand /><BackButton /></header><section className="howto-content"><div className="section-heading"><span>FOUR KEYS. ONE MOUNTAIN.</span><h2>HOW TO<br />RIDE</h2></div><div className="key-layout"><div><kbd>↑</kbd><span><b>PEDAL</b>Build speed uphill. Gravity keeps you rolling downhill.</span></div><div><kbd>←</kbd><kbd>→</kbd><span><b>STEER & LEAN</b>Hold an arrow to choose your line through a bend.</span></div><div><kbd>↓</kbd><span><b>BRAKE</b>Wet roads and loose shoulders need earlier braking.</span></div></div><div className="ride-tips"><p><b>MOMENTUM MATTERS</b>Releasing accelerate does not stop the bicycle.</p><p><b>READ THE ROAD</b>Double tap Up to hop logs. Brake for deer and steer around fallen trees.</p><p><b>RECOVER</b>After a crash, restart from your latest checkpoint.</p></div></section></main>
+    <main className="howto-screen screen-layer"><header className="topbar"><Brand /><BackButton /></header><section className="howto-content"><div className="section-heading"><span>FOUR KEYS. ONE MOUNTAIN.</span><h2>HOW TO<br />RIDE</h2></div><div className="key-layout"><div><kbd>↑</kbd><span><b>PEDAL</b>Build speed uphill. Gravity keeps you rolling downhill.</span></div><div><kbd>←</kbd><kbd>→</kbd><span><b>STEER & LEAN</b>Hold an arrow to choose your line through a bend.</span></div><div><kbd>↓</kbd><span><b>BRAKE</b>Wet roads and loose shoulders need earlier braking.</span></div></div><div className="ride-tips"><p><b>MOMENTUM MATTERS</b>Releasing accelerate does not stop the bicycle.</p><p><b>READ THE ROAD</b>Press Up and Down together or double tap Up to hop logs. Brake for deer and steer around fallen trees.</p><p><b>RECOVER</b>After a crash, restart from your latest checkpoint.</p></div></section></main>
   )
 }
 
@@ -244,7 +244,7 @@ function HUD({ openPanel }: { openPanel: (panel: Panel) => void }) {
       <div className="hud-top"><Brand /><div className="hud-controls">
         <button onClick={toggleCamera} aria-keyshortcuts="C" title="Cycle Rider, Chase, and Phone views">CAM: {cameraLabel} <KeyHint>C</KeyHint></button>
         <button onClick={() => openPanel('music')} aria-keyshortcuts="M">MUSIC <KeyHint>M</KeyHint></button>
-        {endless && <button onClick={() => openPanel('friends')}>{roomActive ? `RIDERS ${riderCount + 1}` : 'FRIENDS'}</button>}
+        <button onClick={() => openPanel('friends')}>{roomActive ? `RIDERS ${riderCount + 1}` : 'FRIENDS'}</button>
         <button onClick={toggleSettings} aria-keyshortcuts="S">SETTINGS <KeyHint>S</KeyHint></button><FullscreenButton /><button onClick={togglePause} aria-keyshortcuts="P">PAUSE <KeyHint>P</KeyHint></button>
       </div></div>
       {!cinematic && <>
@@ -263,7 +263,7 @@ function HUD({ openPanel }: { openPanel: (panel: Panel) => void }) {
         <div className="lift-controls" aria-label="Bike tricks">
           <LiftButton wheel="front" active={telemetry.lift > 0.09} />
           <LiftButton wheel="rear" active={telemetry.lift < -0.09} />
-          <button onClick={requestHop} title="Double tap Up or press here to jump">Hop <KeyHint>↑↑</KeyHint></button>
+          <button onClick={requestHop} title="Press Up and Down together or double tap Up to jump">Hop <KeyHint>↑+↓</KeyHint></button>
         </div>
       </>}
       {telemetry.hazardWarning

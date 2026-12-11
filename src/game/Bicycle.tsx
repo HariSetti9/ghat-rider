@@ -5,8 +5,8 @@ import { useGameStore } from '../store/useGameStore'
 import { bikes, finishProgress, roadFrame, ROUTE_KM, START_PROGRESS, terrainHeightAt, trackLength, yawOf } from './track'
 import { BikeModel, type BikeMotion } from './BikeModel'
 import { angleDelta, contactOffset, groundHeight, makeRide, RIDE_STEP, stepRide, tryHop, tryWheelLift } from './dynamics'
-import { advanceHazards, HAZARD_LAYOUT, hazardElapsed } from './hazards'
-import { localRider, phoneMount, roomStart } from './riderPose'
+import { advanceHazards, makeHazards, hazardElapsed } from './hazards'
+import { localRider, roomStart } from './riderPose'
 
 export function BicycleController() {
   const group = useRef<THREE.Group>(null)
@@ -17,11 +17,12 @@ export function BicycleController() {
   const tyre = useGameStore((s) => s.tyre)
   const selectedBike = useGameStore((s) => s.selectedBike)
   const night = useGameStore((s) => s.settings.weather === 'night' || s.settings.weather === 'aurora')
-  const { camera, size } = useThree()
+  const { camera } = useThree()
   const phoneAnchor = useRef<THREE.Group>(null)
   const handledTrick = useRef(0)
   const handledHop = useRef(0)
   const hazardWarning = useRef('')
+  const rideHazards = useRef<ReturnType<typeof makeHazards>>([])
   const ride = useRef(makeRide())
   const elapsed = useRef(0)
   const reportTimer = useRef(0)
@@ -36,12 +37,14 @@ export function BicycleController() {
   const brakeShift = useRef(0)
   const motion = useRef<BikeMotion>({ speed: 0, lean: 0, steer: 0, pedal: false, brake: false, lift: 0, landing: 0, forkCompression: 0, rearCompression: 0 })
   const cameraPosition = useMemo(() => new THREE.Vector3(), [])
-  const projection = useMemo(() => new THREE.Vector3(), [])
+  const cockpitOffset = useMemo(() => new THREE.Vector3(), [])
+  const cameraUp = useMemo(() => new THREE.Vector3(), [])
   const lookTarget = useMemo(() => new THREE.Vector3(), [])
   const headingVector = useMemo(() => new THREE.Vector3(), [])
 
   useEffect(() => {
-    const { telemetry, endless } = useGameStore.getState()
+    const { telemetry, endless, routeId, hazardSeed } = useGameStore.getState()
+    rideHazards.current = makeHazards(routeId, hazardSeed, endless)
     const circuitEnd = endless ? 1 : finishProgress
     const progress = telemetry.checkpoint === 0 ? START_PROGRESS : telemetry.checkpoint * circuitEnd / 5
     const slot = endless ? roomStart.slot : 0
@@ -88,7 +91,7 @@ export function BicycleController() {
         elapsed.current -= RIDE_STEP
         const before = current.progress
         const handlingCrash = stepRide(current, store.input, bike, store.tyre, store.settings.weather, store.settings.steeringSensitivity, held, fullSpeed)
-        const hazard = advanceHazards(HAZARD_LAYOUT[store.routeId], current.progress, current.offset, current.airHeight, current.speed, RIDE_STEP)
+        const hazard = advanceHazards(rideHazards.current, current.progress, current.offset, current.airHeight, current.speed, RIDE_STEP)
         hazardWarning.current = hazard.warning
         const crash = handlingCrash ?? hazard.collision
         if (crash) {
@@ -149,12 +152,21 @@ export function BicycleController() {
     const fallTilt = Math.min(1.45, fall.current * 2.8)
     const lean = screen === 'playing' ? current.lean : 0
     const airHeight = screen === 'playing' ? current.airHeight : 0
-    const airPitch = airHeight * THREE.MathUtils.clamp(current.airVelocity * 0.10, -0.24, 0.32)
+    const airPitch = airHeight * THREE.MathUtils.clamp(current.airVelocity * 0.022, -0.08, 0.08)
     const lift = screen === 'playing' ? current.lift + airPitch : 0
     ridePosition.y += contactOffset(lift) + airHeight
     group.current.position.copy(ridePosition)
-    group.current.rotation.set(Math.asin(tangent.y) + lift + fallTilt * 0.2, yaw,
-      fallTilt ? (current.offset < 0 ? -fallTilt : fallTilt) : lean, 'YXZ')
+    const cockpit = screen === 'playing' && cameraMode !== 'third'
+    const bodyPitch = Math.asin(tangent.y) + lift + fallTilt * 0.2
+    const bodyRoll = fallTilt ? (current.offset < 0 ? -fallTilt : fallTilt) : lean
+    if (cockpit && !fallTilt) {
+      group.current.rotation.set(
+        THREE.MathUtils.damp(group.current.rotation.x, bodyPitch, 14, dt),
+        group.current.rotation.y + angleDelta(yaw, group.current.rotation.y) * (1 - Math.exp(-18 * dt)),
+        THREE.MathUtils.damp(group.current.rotation.z, bodyRoll * 0.46, 11, dt), 'YXZ')
+    } else {
+      group.current.rotation.set(bodyPitch, yaw, bodyRoll, 'YXZ')
+    }
 
     motion.current = {
       speed: screen === 'playing' ? current.speed : 0,
@@ -171,7 +183,6 @@ export function BicycleController() {
     Object.assign(localRider, {
       ...motion.current, progress, offset, heading: current.heading, fall: fallTilt, airHeight,
     })
-    const cockpit = cameraMode !== 'third'
     const phone = cameraMode === 'phone'
     const { clamp, damp, smoothstep } = THREE.MathUtils
     const rolling = smoothstep(current.speed, 0.3, 4)
@@ -190,10 +201,9 @@ export function BicycleController() {
     headingVector.set(-Math.sin(smoothYaw.current), 0, -Math.cos(smoothYaw.current))
     const posture = brakeShift.current * 0.067
     if (cockpit) {
-      cameraPosition.copy(ridePosition).addScaledVector(headingVector, (phone ? -0.71 : -0.49) + posture)
-        .addScaledVector(side, headRoll.current * 0.43)
-      cameraPosition.y = surface + (phone ? 1.57 : 1.48) + suspension.current - posture * 0.22
-        + contactOffset(lift) * 0.83 + airHeight - fallTilt * 0.59
+      cockpitOffset.set(0, (phone ? 1.53 : 1.48) - fallTilt * 0.59, phone ? 0.59 : 0.49)
+      cameraPosition.copy(ridePosition).add(cockpitOffset.applyAxisAngle(cameraUp.set(0, 1, 0), group.current.rotation.y))
+      cameraPosition.y += suspension.current * 0.22 - posture * 0.10
     } else {
       cameraPosition.copy(ridePosition).addScaledVector(headingVector, -4.65).addScaledVector(side, -lean * 0.55)
       cameraPosition.y += 2.65 + suspension.current
@@ -201,7 +211,7 @@ export function BicycleController() {
       lookTarget.y += 0.91 + smoothPitch.current * 3
     }
     cameraPosition.y = Math.max(cameraPosition.y, terrainHeightAt(cameraPosition.x, cameraPosition.z) + 0.22)
-    const cameraBlend = camera.position.distanceToSquared(cameraPosition) > 140 ? 1 : 1 - Math.exp(-dt * (cockpit ? 18 : 7))
+    const cameraBlend = cockpit || camera.position.distanceToSquared(cameraPosition) > 140 ? 1 : 1 - Math.exp(-dt * 7)
     camera.position.lerp(cameraPosition, cameraBlend)
     if (cockpit) {
       const pitch = smoothPitch.current - (phone ? 0.088 : 0.066) - fallTilt * 0.095 + lift * 0.12 + suspension.current * 0.17
@@ -215,17 +225,9 @@ export function BicycleController() {
       camera.fov = damp(camera.fov, 59 + (store.settings.motionEffects ? Math.min(fullSpeed ? 8 : 3.2, current.speed * 0.23) : 0), 3, dt)
       camera.updateProjectionMatrix()
     }
-    if (cockpit && phoneAnchor.current && phoneMount.element) {
-      camera.updateMatrixWorld()
-      phoneAnchor.current.getWorldPosition(projection).project(camera)
-      const x = clamp((projection.x + 1) * 0.5, 0.36, 0.78) * size.width
-      const y = clamp((1 - projection.y) * 0.5, 0.53, 0.90) * size.height
-      phoneMount.element.style.setProperty('--mount-x', `${x}px`)
-      phoneMount.element.style.setProperty('--mount-y', `${y}px`)
-    }
   })
 
   return <group ref={group}><BikeModel color={color} tyre={tyre} bikeId={selectedBike} motion={motion}
     garage={screen === 'garage'} cockpit={screen === 'playing' && cameraMode !== 'third'}
-    phoneAnchor={screen === 'playing' && cameraMode !== 'third' ? phoneAnchor : undefined} headlight={night} /></group>
+    phoneAnchor={screen === 'playing' && cameraMode === 'phone' ? phoneAnchor : undefined} headlight={night} /></group>
 }

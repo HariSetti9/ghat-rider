@@ -17,6 +17,16 @@ export const useFriends = create<{ phase: Phase; code: string; issue: string; ri
 export const remoteRiders = new Map<string, RiderSnapshot>()
 export const normalizeCode = (value: string) => value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4)
 export const validCode = (value: string) => /^[A-Z]{4}$/.test(value)
+export function readRoomCode(value: string) {
+  try {
+    const url = new URL(value.trim())
+    if (url.origin !== window.location.origin) return ''
+    const code = url.searchParams.get('ride')?.toUpperCase() ?? ''
+    return validCode(code) ? code : ''
+  } catch {
+    return normalizeCode(value)
+  }
+}
 
 let peer: Peer | undefined
 let stage = 0
@@ -80,8 +90,9 @@ function readPose(value: unknown): NetworkPose | null {
 }
 
 function localSnapshot(color: string) {
-  const { screen, endless, selectedBike } = useGameStore.getState()
-  return { id: peer?.id ?? '', name, color, bikeId: selectedBike, pose: screen === 'playing' && endless ? { ...localRider } : null }
+  const { screen, rideRoomCode, selectedBike } = useGameStore.getState()
+  const inRoomRide = screen === 'playing' && rideRoomCode === useFriends.getState().code
+  return { id: peer?.id ?? '', name, color, bikeId: selectedBike, pose: inRoomRide ? { ...localRider } : null }
 }
 
 function send(channel: DataConnection, payload: object) {
@@ -172,7 +183,7 @@ function connectGuest(client: Peer, room: string, generation: number) {
     if (slot === 1 || slot === 2 || slot === 3) roomStart.slot = slot
     recentRelay = Date.now()
     clearTimeout(timeout)
-    useFriends.setState({ phase: 'joined' })
+    if (useFriends.getState().phase !== 'joined') useFriends.setState({ phase: 'joined' })
     setRoster(riders.filter((rider) => rider && typeof rider.id === 'string' && rider.id !== client.id)
       .map((rider) => ({ id: rider.id.slice(0, 100), name: sanitizeName(rider.name), bikeId: sanitizeBike(rider.bikeId),
         color: palette.includes(rider.color) ? rider.color : palette[1], pose: readPose(rider.pose) })))
@@ -197,7 +208,8 @@ export async function openRoom(displayName: string, code?: string, attempt = 0) 
   try {
     const { Peer: PeerClient } = await import('peerjs')
     if (generation !== stage) return
-    const client = code ? new PeerClient() : new PeerClient(prefix + room)
+    const clientId = code ? `${prefix}guest-${crypto.randomUUID()}` : prefix + room
+    const client = new PeerClient(clientId, { secure: true })
     peer = client
     client.on('error', (error) => {
       if (generation !== stage) return

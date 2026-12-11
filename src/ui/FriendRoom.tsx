@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { leaveRoom, normalizeCode, openRoom, ROOM_CAPACITY, useFriends, validCode } from '../game/friends'
+import { leaveRoom, normalizeCode, openRoom, readRoomCode, ROOM_CAPACITY, useFriends, validCode } from '../game/friends'
 import { useGameStore } from '../store/useGameStore'
 
 export function inviteFromLocation() {
@@ -12,7 +12,7 @@ export function FriendRoom({ onClose }: { onClose: () => void }) {
   const [name, setName] = useState('')
   const [clipboardStatus, setClipboardStatus] = useState('')
   const startRide = useGameStore((state) => state.startRide)
-  const riding = useGameStore((state) => state.screen === 'playing' && state.endless)
+  const riding = useGameStore((state) => state.screen === 'playing' && state.rideRoomCode === code)
   const close = useRef<HTMLButtonElement>(null)
   const linkInput = useRef<HTMLInputElement>(null)
   useEffect(() => { close.current?.focus() }, [])
@@ -49,7 +49,7 @@ export function FriendRoom({ onClose }: { onClose: () => void }) {
           {riders.map((rider) => <li key={rider.id}><i style={{ background: rider.color }} />{rider.name}</li>)}</ul>
         <p>{phase === 'hosting' ? 'Keep the host tab open so friends can stay connected.' : 'Meet your friends on the Endless Ride circuit.'}</p>
         <div className="feature-actions">
-          <button className="feature-primary" onClick={() => { if (!riding) startRide('endless'); onClose() }}>{riding ? 'Back to ride' : 'Start Endless Ride'}</button>
+          <button className="feature-primary" onClick={() => { if (!riding) startRide('endless', code); onClose() }}>{riding ? 'Back to ride' : 'Start Endless Ride'}</button>
           <button onClick={() => { leaveRoom(); setClipboardStatus('') }}>Leave room</button>
         </div>
       </> : phase === 'connecting' ? <>
@@ -59,7 +59,12 @@ export function FriendRoom({ onClose }: { onClose: () => void }) {
         <label className="feature-label">Rider name<input value={name} maxLength={18} placeholder="Rider" onChange={(event) => setName(event.target.value)} /></label>
         <button className="feature-primary" onClick={() => void openRoom(name)}>Create room</button>
         <form onSubmit={join}>
-          <label className="feature-label">Room code<input autoCapitalize="characters" maxLength={4} placeholder="4 letters" value={joinCode} onChange={(event) => setJoinCode(normalizeCode(event.target.value))} /></label>
+          <label className="feature-label">Room code<input autoCapitalize="characters" maxLength={4} placeholder="4 letters or paste invite link" value={joinCode}
+            onChange={(event) => setJoinCode(normalizeCode(event.target.value))}
+            onPaste={(event) => {
+              event.preventDefault()
+              setJoinCode(readRoomCode(event.clipboardData.getData('text')))
+            }} /></label>
           <button disabled={!validCode(joinCode)} type="submit">Join room</button>
         </form>
         {issue && <p className="feature-message" role="alert">{issue}</p>}
